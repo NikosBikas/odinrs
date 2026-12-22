@@ -45,7 +45,7 @@ enum Command {
         files: Vec<PathBuf>,
     },
     /// Write firmware to the device
-    Flash(FlashArgs),
+    Flash(Box<FlashArgs>),
 }
 
 #[derive(Args)]
