@@ -1,0 +1,56 @@
+---
+name: odinrs
+description: Check Samsung firmware packages, read a Samsung device's partition table, and flash devices in Download Mode with the odinrs command. Use when asked to flash, restore or recover a Samsung phone or tablet, or to inspect Odin .tar.md5 firmware.
+---
+
+# Using odinrs
+
+A wrong write can permanently damage the device. Reading and checking is free; writing needs a person's approval.
+
+## Rules
+
+1. **Get explicit approval for the exact plan before `flash --confirm`.** Show the person the partitions, the
+   files, the device model and the `plan_id`. Approval of one plan doesn't cover another.
+2. **Never add `--allow-bootloader` or `--allow-wipe` to get past a refusal.** Explain the refusal and let the
+   person decide. `--allow-wipe` erases their data.
+3. **Ask before restarting the device,** including `adb reboot download`. `pit` and `flash` restart it when done.
+4. **Never interrupt a running flash,** and don't put a timeout on it. A full firmware can take many minutes.
+5. Prefer the smallest write: `--only boot` instead of a whole package.
+6. Always pass `--model` with the exact model, e.g. `SM-T220`. It checks file names only, so also confirm the
+   model with the person or with `adb shell getprop ro.product.model`.
+
+## Steps
+
+```bash
+odinrs --json inspect AP_*.tar.md5                 # 1. check the files
+odinrs --json detect                               # 2. is a device in Download Mode?
+odinrs --json pit --save device.pit                # 3. read its partition table, then it restarts
+odinrs --json flash --ap AP_*.tar.md5 --only boot --model SM-T220 --dry-run device.pit   # 4. get plan_id
+# 5. Show the plan to the person and wait for a yes. Put the device back in Download Mode.
+odinrs --json flash --ap AP_*.tar.md5 --only boot --model SM-T220 --confirm PLAN_ID      # 6. write
+```
+
+Use the same files and options in steps 4 and 6. If anything differs, step 6 refuses and writes nothing.
+
+Download Mode answers only one connection. After `pit`, or any `device_error`, the device has to leave
+Download Mode and enter it again before the next command. `detect` doesn't use up the connection.
+
+## Output
+
+With `--json`, stdout is one object with `ok`. On failure it also has `code`, `error` and `written`. While
+flashing, stderr has one progress object per line. Invalid options are reported as plain text, with exit code 2.
+
+| Exit | `code` | `written` | What to do |
+|---|---|---|---|
+| 0 | | | Done |
+| 1 | `failed` | `nothing` | Read `error`: often a file path |
+| 2 | | | Fix the command |
+| 3 | `no_connection` | `nothing` | Ask the person to check the cable and that the screen shows Download Mode |
+| 4 | `refused` | `nothing` | A safety check stopped it. Report it, don't work around it |
+| 5 | `device_error` | `nothing` | Re-enter Download Mode, then retry once |
+| 6 | `partly_written` | `partial` | **Tell the person right away.** The device may not start. Keep it charged and go back to Download Mode; writing again needs a new approval |
+| 7 | `not_closed` | `all` | Everything was sent. Ask the person to restart the device by hand |
+
+If the command was killed or gave no output, treat the device as partly written.
+
+`ok: true` after a flash means the device accepted the data, not that it starts. Check that it boots.

@@ -1,9 +1,11 @@
 //! Decide what goes where, and refuse anything risky that wasn't asked for.
 
 use std::collections::BTreeSet;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail, ensure};
+use md5::{Digest, Md5};
 
 use crate::firmware::{Checksum, Image, Package, model_in_name};
 use crate::pit::{Entry, Pit};
@@ -244,4 +246,28 @@ fn is_user_data(partition: &str) -> bool {
     ]
     .iter()
     .any(|n| partition.eq_ignore_ascii_case(n))
+}
+
+/// Identifies exactly this plan: same targets, same image contents, same order.
+/// Guards against mistakes, not against tampering.
+pub fn plan_id(items: &[Item]) -> Result<String> {
+    let mut hash = Md5::new();
+    let mut buf = vec![0u8; 1 << 20];
+    for i in items {
+        hash.update(format!("{:?}|{}|", i.target, i.image.size));
+        let mut data = i.image.reader()?;
+        loop {
+            let n = data.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            hash.update(&buf[..n]);
+        }
+    }
+    Ok(hash
+        .finalize()
+        .iter()
+        .take(8)
+        .map(|b| format!("{b:02x}"))
+        .collect())
 }

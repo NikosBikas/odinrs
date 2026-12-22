@@ -26,6 +26,14 @@ odinrs flash --partition boot=boot.img
 
 Full firmware takes `--bl`, `--ap`, `--cp` and `--csc`. It shows the plan and waits for you to type `flash`.
 
+## For AI agents and scripts
+
+Add `--json` to any command for a single JSON object on stdout. `odinrs agent-guide` prints the full guide,
+which is also a ready-made skill: [`skills/odinrs/SKILL.md`](skills/odinrs/SKILL.md).
+
+Without a person at the keyboard, OdinRS writes only a plan that was already reviewed. `--dry-run` gives the
+plan an id, and `flash --confirm <id>` stops if the files or the device differ from it. There is no `--yes`.
+
 ## What it refuses to do
 
 - Write a damaged or incomplete package. Checksums and LZ4 data are checked before anything is sent.

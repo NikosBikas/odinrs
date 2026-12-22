@@ -45,6 +45,7 @@ pub struct Sim {
     pub ended: bool,
     pub rebooted: bool,
     pub fail_writes: bool,
+    pub failed: bool,
     expect: Expect,
     part_size: usize,
     in_file: bool,
@@ -66,6 +67,7 @@ impl Sim {
             ended: false,
             rebooted: false,
             fail_writes: false,
+            failed: false,
             expect: Expect::Hello,
             part_size: 128 << 10,
             in_file: false,
@@ -173,6 +175,7 @@ impl Sim {
                 let (bytes, id, last) = (w(3) as usize, w(6), w(7) == 1);
                 assert!(bytes <= self.sequence_len && bytes > self.sequence_len - self.part_size);
                 if self.fail_writes {
+                    self.failed = true;
                     self.answer(0xffff_ffff, -4i32 as u32);
                     return;
                 }
