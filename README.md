@@ -3,9 +3,8 @@
 Flash Samsung devices in Download Mode from macOS, Linux and Windows. An Odin alternative written in Rust. Not affiliated with Samsung.
 
 > [!WARNING]
-> **Not yet tried on a real device.** It passes its tests against a simulated one, and that simulation is
-> based on the same reading of the protocol as the program. Start with `detect` and `pit`, which write
-> nothing. Flashing the wrong firmware can permanently damage a device.
+> **Writing has not been tried on a real device yet.** Reading has: on an SM-T220 from macOS over USB, every
+> size that could be compared matched Android's own. Start with `detect` and `pit`, which write nothing. Flashing the wrong firmware can permanently damage a device.
 
 ## The app
 
@@ -61,7 +60,7 @@ The model check compares file names. It can't ask the device which model it is.
 
 | System | How it connects | You need |
 |---|---|---|
-| macOS | Serial port, through the built-in driver | Nothing |
+| macOS | Serial port or USB directly, whichever is there | Nothing |
 | Linux | USB directly | Permission for the USB device (a udev rule, or root) |
 | Windows | Serial port, or WinUSB | Samsung's USB driver |
 

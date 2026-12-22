@@ -329,3 +329,47 @@ fn factory_data_needs_its_own_permission() {
     r.allow_device_data = true;
     assert_eq!(r.plan(r.load().unwrap(), &pit).unwrap().len(), 1);
 }
+
+/// Names from the partition table of a real SM-T220.
+#[test]
+fn risky_partitions_of_a_real_tablet_are_known() {
+    use odinrs::plan::{is_bootloader, is_device_data};
+    for name in [
+        "bootloader",
+        "pgpt",
+        "sgpt",
+        "spmfw",
+        "scp1",
+        "sspm_1",
+        "grd_fw",
+        "tee1",
+        "tzar",
+        "gz1",
+        "lk",
+        "efuse",
+    ] {
+        assert!(is_bootloader(name), "{name}");
+    }
+    for name in [
+        "efs",
+        "sec_efs",
+        "nvram",
+        "nvdata",
+        "nvcfg",
+        "protect1",
+        "protect2",
+        "proinfo",
+        "persist",
+        "persistent",
+        "seccfg",
+        "keydata",
+        "frp",
+    ] {
+        assert!(is_device_data(name), "{name}");
+    }
+    for name in [
+        "boot", "recovery", "super", "vbmeta", "dtbo", "prism", "optics", "cache", "omr", "md1img",
+    ] {
+        assert!(!is_bootloader(name) && !is_device_data(name), "{name}");
+    }
+}

@@ -226,7 +226,7 @@ impl Request {
 }
 
 pub fn is_bootloader(partition: &str) -> bool {
-    const NAMES: [&str; 14] = [
+    const NAMES: [&str; 22] = [
         "bootloader",
         "preloader",
         "sboot",
@@ -241,6 +241,15 @@ pub fn is_bootloader(partition: &str) -> bool {
         "pit",
         "gpt",
         "pgpt",
+        "sgpt",
+        // MediaTek start-up firmware, as named on a real SM-T220.
+        "spmfw",
+        "scp",
+        "sspm_",
+        "gz",
+        "tzar",
+        "grd_fw",
+        "efuse",
     ];
     let p = partition.to_ascii_lowercase();
     // Also catches numbered and A/B copies: lk2, tee1, xbl_a.
@@ -270,6 +279,11 @@ pub fn is_device_data(partition: &str) -> bool {
         "protect_s",
         "proinfo",
         "nvcfg",
+        "seccfg",
+        "persistent",
+        "keydata",
+        "keyrefuge",
+        "frp",
     ]
     .iter()
     .any(|n| partition.eq_ignore_ascii_case(n))
