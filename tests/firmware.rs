@@ -276,3 +276,56 @@ fn wrong_model_is_refused() {
     r.packages.push((Slot::Csc, csc));
     refused(&r, "different models");
 }
+
+/// odin4 issue 288: sizes of 8 GiB and more use a different tar encoding.
+#[cfg(unix)]
+#[test]
+fn reads_archives_with_images_over_8_gib() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("AP_big.tar");
+    let size = (9u64 << 30) + 77;
+    let mut h = tar::Header::new_gnu();
+    h.set_path("super.img").unwrap();
+    h.set_size(size);
+    h.set_mode(0o644);
+    h.set_cksum();
+    let mut f = fs::File::create(&path).unwrap();
+    f.write_all(h.as_bytes()).unwrap();
+    // Sparse: takes no real disk space.
+    f.set_len(512 + size.next_multiple_of(512) + 1024).unwrap();
+    let p = Package::open(&path).unwrap();
+    assert_eq!((p.images.len(), p.images[0].size), (1, size));
+}
+
+/// odin4 issue 279: bytes that look like line ends must not shorten the archive.
+#[test]
+fn last_image_full_of_newlines_survives() {
+    let d = tempfile::tempdir().unwrap();
+    let ap = package(
+        d.path(),
+        "BL_x.tar.md5",
+        &[
+            ("boot.img", vec![1; 100]),
+            ("vbmeta.img", vec![b'\n'; 3235]),
+        ],
+    );
+    let p = Package::open(&ap).unwrap();
+    assert_eq!((p.checksum, p.images[1].size), (Checksum::Verified, 3235));
+}
+
+#[test]
+fn factory_data_needs_its_own_permission() {
+    let d = tempfile::tempdir().unwrap();
+    let raw = d.path().join("efs.img");
+    fs::write(&raw, [1; 100]).unwrap();
+    let pit = Pit::parse(&pit(&[Part(1, "efs", "efs.img", 0)])).unwrap();
+    let mut r = Request {
+        direct: vec![("efs".into(), raw)],
+        allow_wipe: true,
+        ..Default::default()
+    };
+    let e = r.plan(r.load().unwrap(), &pit).unwrap_err().to_string();
+    assert!(e.contains("--allow-device-data"), "{e}");
+    r.allow_device_data = true;
+    assert_eq!(r.plan(r.load().unwrap(), &pit).unwrap().len(), 1);
+}

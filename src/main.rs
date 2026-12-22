@@ -87,6 +87,9 @@ struct FlashArgs {
     /// Allow erasing personal data
     #[arg(long)]
     allow_wipe: bool,
+    /// Allow overwriting data unique to the device (IMEI, calibration)
+    #[arg(long)]
+    allow_device_data: bool,
     /// Leave the device in Download Mode afterwards
     #[arg(long)]
     no_reboot: bool,
@@ -256,6 +259,8 @@ fn flash(cli: &Cli, a: &FlashArgs) -> Outcome<Value> {
         model: a.model.clone(),
         allow_bootloader: a.allow_bootloader,
         allow_wipe: a.allow_wipe,
+        allow_device_data: a.allow_device_data,
+        ..Default::default()
     };
     if !cli.json {
         println!("Checking files...");

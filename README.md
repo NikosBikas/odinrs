@@ -7,6 +7,18 @@ Flash Samsung devices in Download Mode from macOS, Linux and Windows. An Odin al
 > based on the same reading of the protocol as the program. Start with `detect` and `pit`, which write
 > nothing. Flashing the wrong firmware can permanently damage a device.
 
+## The app
+
+![OdinRS with a device connected and an AP file added](site/img/files.png)
+
+```bash
+./packaging/macos.sh --install                        # macOS: builds and installs OdinRS.app
+cargo run --release --features gui --bin odinrs-gui   # Windows and Linux
+```
+
+The slots are Odin's: BL, AP, CP, CSC and USERDATA. Drop the files in, press Start, read the plan, then write.
+**One partition** takes a single image out of a full package. Guide, Log and Options open from the top right.
+
 ## Commands
 
 ```bash
@@ -40,6 +52,7 @@ plan an id, and `flash --confirm <id>` stops if the files or the device differ f
 - Mix packages for different models, or write an image that's too big for its partition.
 - Write the bootloader without `--allow-bootloader`.
 - Erase personal data without `--allow-wipe`. That includes a plain `CSC`; use `HOME_CSC` to keep your data.
+- Overwrite data unique to the device, such as its IMEI, without `--allow-device-data`.
 - Change the partition table. There is no option for it.
 
 The model check compares file names. It can't ask the device which model it is.
@@ -63,11 +76,16 @@ turns off, enter Download Mode again and retry.
 |---|---|
 | Heimdall keeps sizes in 32 bits, so an image over 4 GiB is cut short but reported as written. Probably what's behind [OdinMac #4](https://github.com/h4rithd/OdinMac/issues/4). | 64-bit sizes, tested with a 4.5 GiB image |
 | Uploading a partition table fails on some devices (also #4) | Never uploads one |
+| Some devices ignore the first handshake until the connection is cleared or reset (odin4 [#281](https://github.com/Llucs/odin4/issues/281), [#284](https://github.com/Llucs/odin4/issues/284)) | Clears it and tries again, then resets USB once. Not yet confirmed on those devices |
+| Archives with an image of 8 GiB or more are rejected (odin4 [#288](https://github.com/Llucs/odin4/issues/288)) | Read correctly, tested |
+| Images with no matching partition are skipped with a warning (odin4 [#298](https://github.com/Llucs/odin4/issues/298)) | Stops and names every one |
 | The handshake fails with no way forward ([OdinMac #3](https://github.com/h4rithd/OdinMac/issues/3)) | `detect` never uses up the handshake, and the error says how to recover |
 
 ## Development
 
 ```bash
-cargo test
-cargo clippy --all-targets -- -D warnings
+cargo test --all-features
+cargo clippy --all-targets --all-features -- -D warnings
+SHOTS=some-folder cargo test --all-features --test gui   # pictures of every screen
+./packaging/icon.sh                                      # redraw the icon sizes
 ```

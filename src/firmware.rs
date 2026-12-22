@@ -109,6 +109,9 @@ impl Image {
         let meta =
             std::fs::metadata(path).with_context(|| format!("can't open {}", path.display()))?;
         ensure!(meta.is_file(), "{} is not a file", path.display());
+        if let Some(why) = not_firmware(path) {
+            bail!("{}: {why}", path.display());
+        }
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         Self::probe(&name, path, 0, meta.len())
     }
@@ -232,4 +235,22 @@ pub fn model_in_name(path: &Path) -> Option<String> {
         (part.starts_with(|c: char| c.is_ascii_alphabetic()) && digits >= 3)
             .then(|| part[..1 + digits].to_string())
     })
+}
+
+/// Downloads people try to flash without unpacking, and folders.
+pub fn not_firmware(path: &Path) -> Option<String> {
+    if path.is_dir() {
+        return Some("this is a folder. Add the files inside it instead".into());
+    }
+    let mut head = [0; 6];
+    File::open(path).ok()?.read_exact(&mut head).ok()?;
+    let kind = match head {
+        [b'P', b'K', 3, 4, ..] => "zip",
+        [b'7', b'z', 0xbc, 0xaf, ..] => "7z",
+        [b'R', b'a', b'r', b'!', ..] => "rar",
+        _ => return None,
+    };
+    Some(format!(
+        "this is a {kind} file. Unpack it first, then add the BL, AP, CP and CSC files from inside"
+    ))
 }

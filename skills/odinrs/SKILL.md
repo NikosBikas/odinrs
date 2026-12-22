@@ -11,8 +11,8 @@ A wrong write can permanently damage the device. Reading and checking is free; w
 
 1. **Get explicit approval for the exact plan before `flash --confirm`.** Show the person the partitions, the
    files, the device model and the `plan_id`. Approval of one plan doesn't cover another.
-2. **Never add `--allow-bootloader` or `--allow-wipe` to get past a refusal.** Explain the refusal and let the
-   person decide. `--allow-wipe` erases their data.
+2. **Never add `--allow-bootloader`, `--allow-wipe` or `--allow-device-data` to get past a refusal.** Explain the refusal and let the
+   person decide. `--allow-wipe` erases their data. `--allow-device-data` can destroy the IMEI for good.
 3. **Ask before restarting the device,** including `adb reboot download`. `pit` and `flash` restart it when done.
 4. **Never interrupt a running flash,** and don't put a timeout on it. A full firmware can take many minutes.
 5. Prefer the smallest write: `--only boot` instead of a whole package.

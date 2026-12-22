@@ -2,7 +2,8 @@
 name = "odinrs"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.95"
+default-run = "odinrs"
 description = "Flash Samsung devices in Download Mode from macOS, Linux and Windows"
 publish = false
 
@@ -15,7 +16,28 @@ nusb = "0.2.9"
 serde_json = "1"
 # No default features: avoids needing libudev on Linux.
 serialport = { version = "4.10", default-features = false }
+eframe = { version = "0.38.1", optional = true }
+egui_kittest = { version = "0.38.1", features = ["eframe", "wgpu"], optional = true }
+rfd = { version = "0.18", optional = true }
 tar = { version = "0.4.47", default-features = false }
+
+[features]
+# The desktop app. Off by default so the command line stays small.
+gui = ["dep:eframe", "dep:rfd"]
+gui-test = ["gui", "dep:egui_kittest"]
+
+[[bin]]
+name = "odinrs"
+path = "src/main.rs"
+
+[[bin]]
+name = "odinrs-gui"
+path = "src/bin/odinrs-gui.rs"
+required-features = ["gui"]
+
+[[test]]
+name = "gui"
+required-features = ["gui-test"]
 
 [dev-dependencies]
 tempfile = "3"

@@ -25,6 +25,11 @@ pub trait Transport {
     /// no equivalent on a serial port, and failing to send one isn't an error.
     fn send_empty(&mut self) {}
     fn recv_empty(&mut self) {}
+    /// Wake a device that ignores the handshake. Returns false when there is
+    /// nothing (more) to try.
+    fn rearm(&mut self, _attempt: u32) -> bool {
+        false
+    }
 }
 
 pub struct Serial(Box<dyn SerialPort>);
@@ -94,16 +99,22 @@ impl Transport for Serial {
     }
 }
 
-pub struct Usb {
+struct Link {
+    device: nusb::Device,
     input: nusb::Endpoint<Bulk, In>,
     output: nusb::Endpoint<Bulk, Out>,
+}
+
+pub struct Usb {
+    /// Empty only while (or after failing at) reconnecting.
+    link: Option<Link>,
     /// Real data that arrived while we were waiting for an empty packet.
     early: Vec<u8>,
 }
 
 const EMPTY_TIMEOUT: Duration = Duration::from_millis(100);
 
-impl Usb {
+impl Link {
     fn open(info: &nusb::DeviceInfo) -> Result<Self> {
         const CDC_DATA: u8 = 0x0a;
         let device = info.open().wait().context("can't open the USB device")?;
@@ -135,15 +146,53 @@ impl Usb {
         Ok(Self {
             input: interface.endpoint(input)?,
             output: interface.endpoint(output)?,
+            device,
+        })
+    }
+}
+
+impl Usb {
+    fn open(info: &nusb::DeviceInfo) -> Result<Self> {
+        Ok(Self {
+            link: Some(Link::open(info)?),
             early: Vec::new(),
         })
     }
 
+    fn link(&mut self) -> Result<&mut Link> {
+        self.link
+            .as_mut()
+            .ok_or_else(|| anyhow!("the device disconnected"))
+    }
+
+    /// Reset the port and connect again once the device is back.
+    fn reconnect(&mut self) -> Result<()> {
+        let old = self.link.take();
+        if let Some(l) = old {
+            l.device.reset().wait()?;
+        }
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            std::thread::sleep(Duration::from_millis(500));
+            if let [only] = usb_devices()?.as_slice()
+                && let Ok(link) = Link::open(only)
+            {
+                self.link = Some(link);
+                return Ok(());
+            }
+            ensure!(
+                Instant::now() < deadline,
+                "the device didn't come back after a USB reset"
+            );
+        }
+    }
+
     fn receive(&mut self, max: usize, timeout: Duration) -> Result<Vec<u8>> {
         // Requests must be a multiple of the packet size.
-        let packet = self.input.max_packet_size();
+        let input = &mut self.link()?.input;
+        let packet = input.max_packet_size();
         let len = max.max(1).div_ceil(packet) * packet;
-        let done = self.input.transfer_blocking(Buffer::new(len), timeout);
+        let done = input.transfer_blocking(Buffer::new(len), timeout);
         let data = done.buffer[..done.actual_len].to_vec();
         match done.status {
             Err(e) if data.is_empty() => Err(anyhow!("the device didn't answer: {e}")),
@@ -154,7 +203,10 @@ impl Usb {
 
 impl Transport for Usb {
     fn write(&mut self, data: &[u8], timeout: Duration) -> Result<()> {
-        let done = self.output.transfer_blocking(Buffer::from(data), timeout);
+        let done = self
+            .link()?
+            .output
+            .transfer_blocking(Buffer::from(data), timeout);
         done.status
             .map_err(|e| anyhow!("sending to the device failed: {e}"))?;
         ensure!(
@@ -179,7 +231,24 @@ impl Transport for Usb {
     }
 
     fn send_empty(&mut self) {
-        let _ = self.output.transfer_blocking(Buffer::new(0), EMPTY_TIMEOUT);
+        if let Ok(l) = self.link() {
+            let _ = l.output.transfer_blocking(Buffer::new(0), EMPTY_TIMEOUT);
+        }
+    }
+
+    /// Some bootloaders ignore us until the endpoints are cleared, others until
+    /// the port is reset (seen on Linux with SM-T500, SM-S911B and SM-A325F).
+    fn rearm(&mut self, attempt: u32) -> bool {
+        self.early.clear();
+        match attempt {
+            0 | 1 | 3 => self.link().is_ok_and(|l| {
+                let _ = l.output.clear_halt().wait();
+                let _ = l.input.clear_halt().wait();
+                true
+            }),
+            2 => self.reconnect().is_ok(),
+            _ => false,
+        }
     }
 
     fn recv_empty(&mut self) {

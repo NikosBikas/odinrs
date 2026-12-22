@@ -23,6 +23,40 @@ const TRANSFER: u32 = 0x66;
 const END: u32 = 0x67;
 const FILE_PART: u32 = 0x00;
 
+fn handshake(link: &mut dyn Transport) -> Result<()> {
+    let once = |link: &mut dyn Transport, timeout| -> Result<()> {
+        link.write(b"ODIN", timeout)?;
+        let hello = link.read(4, 4, timeout)?;
+        ensure!(
+            hello == b"LOKE",
+            "the device answered, but not with the Download Mode handshake"
+        );
+        Ok(())
+    };
+    let mut attempt = 0;
+    let mut result = Err(anyhow::anyhow!("the connection couldn't be prepared"));
+    let mut can_retry = link.rearm(0);
+    if !can_retry {
+        result = once(link, TIMEOUT);
+    }
+    while can_retry {
+        result = once(link, Duration::from_secs(2));
+        if result.is_ok() {
+            if attempt > 0 {
+                // An earlier attempt's answer may still be on its way.
+                let _ = link.read(1, 4, Duration::from_millis(200));
+            }
+            break;
+        }
+        attempt += 1;
+        can_retry = link.rearm(attempt);
+    }
+    result.context(
+        "no answer to the handshake. Download Mode answers only once, so hold the power \
+         button until the device turns off, enter Download Mode again and retry",
+    )
+}
+
 pub struct Session<'a> {
     link: &'a mut dyn Transport,
     part_size: usize,
@@ -32,15 +66,7 @@ pub struct Session<'a> {
 
 impl<'a> Session<'a> {
     pub fn begin(link: &'a mut dyn Transport) -> Result<Self> {
-        link.write(b"ODIN", TIMEOUT)?;
-        let hello = link.read(4, 4, TIMEOUT).context(
-            "no answer to the handshake. Download Mode answers only once, so hold the power \
-             button until the device turns off, enter Download Mode again and retry",
-        )?;
-        ensure!(
-            hello == b"LOKE",
-            "the device answered, but not with the Download Mode handshake"
-        );
+        handshake(link)?;
 
         let mut s = Self {
             link,

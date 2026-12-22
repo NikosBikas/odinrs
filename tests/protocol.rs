@@ -161,3 +161,53 @@ fn works_over_a_serial_port() {
     flash_one(&mut Serial::from_port(Box::new(host)), &image).unwrap();
     assert!(sim.join().unwrap().0.flash[&1] == image);
 }
+
+/// odin4 issues 281 and 284: some devices answer only after the USB connection
+/// has been cleared or reset, and an early answer can turn up late.
+#[test]
+fn retries_a_deaf_device() {
+    use std::time::Duration;
+    struct Deaf {
+        sim: Sim,
+        wakes_at: u32,
+        attempt: u32,
+        late: bool,
+    }
+    impl Transport for Deaf {
+        fn write(&mut self, d: &[u8], t: Duration) -> anyhow::Result<()> {
+            if self.attempt < self.wakes_at {
+                Ok(())
+            } else {
+                self.sim.write(d, t)
+            }
+        }
+        fn read(&mut self, min: usize, max: usize, t: Duration) -> anyhow::Result<Vec<u8>> {
+            if self.late && t < Duration::from_secs(1) {
+                self.late = false;
+                return Ok(b"LOKE".to_vec());
+            }
+            self.sim.read(min, max, t)
+        }
+        fn rearm(&mut self, attempt: u32) -> bool {
+            self.attempt = attempt;
+            attempt < 4
+        }
+    }
+    for wakes_at in 0..4 {
+        let mut d = Deaf {
+            sim: Sim::new(table()),
+            wakes_at,
+            attempt: 0,
+            late: wakes_at > 0,
+        };
+        flash_one(&mut d, &pattern(5000)).unwrap();
+        assert!(d.sim.rebooted && !d.late);
+    }
+    let mut dead = Deaf {
+        sim: Sim::new(table()),
+        wakes_at: 9,
+        attempt: 0,
+        late: false,
+    };
+    assert!(Session::begin(&mut dead).is_err());
+}

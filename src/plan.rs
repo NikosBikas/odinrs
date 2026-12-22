@@ -34,9 +34,15 @@ pub struct Request {
     pub direct: Vec<(String, PathBuf)>,
     /// Flash only these partitions out of the packages.
     pub only: Vec<String>,
+    /// Take exactly this one image, by file name.
+    pub pick: Option<String>,
+    /// Leave these images out.
+    pub skip: Vec<(Slot, String)>,
     pub model: Option<String>,
     pub allow_bootloader: bool,
     pub allow_wipe: bool,
+    /// Partitions such as efs, which no firmware package can restore.
+    pub allow_device_data: bool,
 }
 
 /// Everything read from disk and checked, before a device is involved.
@@ -96,7 +102,7 @@ impl Request {
             let wipes =
                 *slot == Slot::Csc && !file_name(path).to_ascii_uppercase().starts_with("HOME_CSC");
             ensure!(
-                !wipes || self.allow_wipe || !self.only.is_empty(),
+                !wipes || self.allow_wipe || !self.only.is_empty() || self.pick.is_some(),
                 "{} is a plain CSC package, which normally erases all data. Use HOME_CSC to keep it, or add --allow-wipe.",
                 file_name(path)
             );
@@ -113,7 +119,14 @@ impl Request {
                     .into_iter()
                     .map(|(n, why)| format!("skipping {n}: {why}")),
             );
-            images.extend(package.images.into_iter().map(|i| (*slot, None, i)));
+            images.extend(
+                package
+                    .images
+                    .into_iter()
+                    .filter(|i| self.pick.as_ref().is_none_or(|p| *p == i.name))
+                    .filter(|i| !self.skip.iter().any(|(s, n)| s == slot && *n == i.name))
+                    .map(|i| (*slot, None, i)),
+            );
         }
         for (partition, path) in &self.direct {
             images.push((
@@ -133,6 +146,7 @@ impl Request {
             );
         }
         let mut items: Vec<Item> = Vec::new();
+        let mut unknown = Vec::new();
         for (slot, partition, image) in loaded.images {
             let target = match &partition {
                 Some(p) => pit.by_partition(p)?,
@@ -142,10 +156,8 @@ impl Request {
                 if !self.only.is_empty() && partition.is_none() {
                     continue;
                 }
-                bail!(
-                    "no partition on this device matches {}. Is the firmware for this model?",
-                    partition.unwrap_or(image.name)
-                );
+                unknown.push(partition.unwrap_or(image.name));
+                continue;
             };
             let name = &target.partition;
             if partition.is_none()
@@ -161,6 +173,11 @@ impl Request {
             }
             if (slot == Slot::UserData || is_user_data(name)) && !self.allow_wipe {
                 bail!("writing {name} erases your data. Add --allow-wipe if you mean it.");
+            }
+            if is_device_data(name) && !self.allow_device_data {
+                bail!(
+                    "{name} holds data unique to this device, such as its IMEI or calibration. Without your own backup it can't be restored. Add --allow-device-data if you mean it."
+                );
             }
             if let Some(room) = target.capacity() {
                 ensure!(
@@ -189,6 +206,12 @@ impl Request {
                 target,
             });
         }
+        // Skipping these quietly could leave the device with mismatched parts.
+        ensure!(
+            unknown.is_empty(),
+            "no partition on this device matches {}. Is the firmware for this model?",
+            unknown.join(", ")
+        );
         for name in &self.only {
             ensure!(
                 items
@@ -202,7 +225,7 @@ impl Request {
     }
 }
 
-fn is_bootloader(partition: &str) -> bool {
+pub fn is_bootloader(partition: &str) -> bool {
     const NAMES: [&str; 14] = [
         "bootloader",
         "preloader",
@@ -229,9 +252,13 @@ fn is_bootloader(partition: &str) -> bool {
     NAMES.contains(&stem)
 }
 
-fn is_user_data(partition: &str) -> bool {
+pub fn is_user_data(partition: &str) -> bool {
+    partition.eq_ignore_ascii_case("userdata")
+}
+
+/// Written at the factory for this one device: IMEI, calibration, serial numbers.
+pub fn is_device_data(partition: &str) -> bool {
     [
-        "userdata",
         "efs",
         "sec_efs",
         "nvram",
