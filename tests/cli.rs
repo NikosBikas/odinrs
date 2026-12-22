@@ -123,16 +123,23 @@ fn approved_plan_is_written_and_any_other_is_not() {
         ("0000", false, 4, "nothing"),
         (id.as_str(), true, 6, "partial"),
     ] {
-        let (mut device, mut host) = TTYPort::pair().unwrap();
-        host.set_exclusive(false).unwrap();
+        let (mut device, host) = TTYPort::pair().unwrap();
         device.set_timeout(Duration::from_secs(20)).unwrap();
         let port = host.name().unwrap();
+        drop(host); // it holds a lock that would keep odinrs out
         let sim = std::thread::spawn(move || {
             let mut sim = Sim::new(table());
             sim.fail_writes = fail_writes;
+            let mut opened = false;
             loop {
                 let mut m = vec![0; sim.next_len()];
-                device.read_exact(&mut m).unwrap();
+                // Reads fail until odinrs has opened its end.
+                let start = std::time::Instant::now();
+                while let Err(e) = device.read_exact(&mut m) {
+                    assert!(!opened && start.elapsed() < Duration::from_secs(20), "{e}");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                opened = true;
                 sim.message(&m);
                 device.write_all(&sim.take_output()).unwrap();
                 if sim.rebooted || sim.failed || (sim.ended && sim.total == 0) {
