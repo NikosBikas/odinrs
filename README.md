@@ -1,0 +1,65 @@
+# moonflash
+
+Flash Samsung devices in Download Mode from macOS, Linux and Windows. One Rust program, no Odin needed.
+
+> [!WARNING]
+> **Not yet tried on a real device.** It passes its tests against a simulated one, and that simulation is
+> based on the same reading of the protocol as the program. Start with `detect` and `pit`, which write
+> nothing. Flashing the wrong firmware can permanently damage a device.
+
+## Commands
+
+```bash
+moonflash detect                          # is a device in Download Mode? sends it nothing
+moonflash pit --save my-device.pit        # read its partition table, then restart it
+moonflash inspect AP_*.tar.md5            # verify checksums and list the images
+
+# See what would happen, without a device
+moonflash flash --ap AP_*.tar.md5 --only boot --dry-run my-device.pit
+
+# Restore only the stock boot image
+moonflash flash --ap AP_*.tar.md5 --only boot --model SM-T220
+
+# Write a single image
+moonflash flash --partition boot=boot.img
+```
+
+Full firmware takes `--bl`, `--ap`, `--cp` and `--csc`. It shows the plan and waits for you to type `flash`.
+
+## What it refuses to do
+
+- Write a damaged or incomplete package. Checksums and LZ4 data are checked before anything is sent.
+- Mix packages for different models, or write an image that's too big for its partition.
+- Write the bootloader without `--allow-bootloader`.
+- Erase personal data without `--allow-wipe`. That includes a plain `CSC`; use `HOME_CSC` to keep your data.
+- Change the partition table. There is no option for it.
+
+The model check compares file names. It can't ask the device which model it is.
+
+## Connecting
+
+| System | How it connects | You need |
+|---|---|---|
+| macOS | Serial port, through the built-in driver | Nothing |
+| Linux | USB directly | Permission for the USB device (a udev rule, or root) |
+| Windows | Serial port, or WinUSB | Samsung's USB driver |
+
+Choose with `--transport serial|usb` and `--port`.
+
+**No answer to the handshake?** Download Mode answers only once. Hold the power button until the device
+turns off, enter Download Mode again and retry.
+
+## Lessons from other tools
+
+| Problem | Here |
+|---|---|
+| Heimdall keeps sizes in 32 bits, so an image over 4 GiB is cut short but reported as written. Probably what's behind [OdinMac #4](https://github.com/h4rithd/OdinMac/issues/4). | 64-bit sizes, tested with a 4.5 GiB image |
+| Uploading a partition table fails on some devices (also #4) | Never uploads one |
+| The handshake fails with no way forward ([OdinMac #3](https://github.com/h4rithd/OdinMac/issues/3)) | `detect` never uses up the handshake, and the error says how to recover |
+
+## Development
+
+```bash
+cargo test
+cargo clippy --all-targets -- -D warnings
+```

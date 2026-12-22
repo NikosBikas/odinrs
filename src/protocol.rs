@@ -1,0 +1,195 @@
+//! The Download Mode protocol. Packet layouts and sequencing follow Heimdall
+//! (MIT, see NOTICE), cross-checked against how Thor behaves.
+//!
+//! Sizes are 64-bit throughout. Heimdall keeps them in 32 bits, so an image over
+//! 4 GiB (often `super.img`) is silently cut short and still reported as written.
+
+use std::io::Read;
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail, ensure};
+
+use crate::pit::{Entry, Pit};
+use crate::transport::Transport;
+
+const PACKET: usize = 1024;
+const PIT_PART: usize = 500;
+const MAX_PIT: usize = 1 << 20;
+const TIMEOUT: Duration = Duration::from_secs(10);
+
+const SESSION: u32 = 0x64;
+const PIT: u32 = 0x65;
+const TRANSFER: u32 = 0x66;
+const END: u32 = 0x67;
+const FILE_PART: u32 = 0x00;
+
+pub struct Session<'a> {
+    link: &'a mut dyn Transport,
+    part_size: usize,
+    parts_per_sequence: usize,
+    write_timeout: Duration,
+}
+
+impl<'a> Session<'a> {
+    pub fn begin(link: &'a mut dyn Transport) -> Result<Self> {
+        link.write(b"ODIN", TIMEOUT)?;
+        let hello = link.read(4, 4, TIMEOUT).context(
+            "no answer to the handshake. Download Mode answers only once, so hold the power \
+             button until the device turns off, enter Download Mode again and retry",
+        )?;
+        ensure!(
+            hello == b"LOKE",
+            "the device answered, but not with the Download Mode handshake"
+        );
+
+        let mut s = Self {
+            link,
+            part_size: 128 << 10,
+            parts_per_sequence: 240,
+            write_timeout: Duration::from_secs(30),
+        };
+        // We offer the highest protocol version; the bootloader answers with its own
+        // in the upper half. Before version 2 the transfer size is fixed.
+        let version = s.command(SESSION, &[0, i32::MAX as u32], TIMEOUT)? >> 16;
+        if version >= 2 {
+            let size = 1 << 20;
+            let refused = s.command(SESSION, &[5, size], TIMEOUT)?;
+            ensure!(
+                refused == 0,
+                "the device refused the transfer size (code {refused})"
+            );
+            s.part_size = size as usize;
+            s.parts_per_sequence = 30;
+            s.write_timeout = Duration::from_secs(120);
+        }
+        Ok(s)
+    }
+
+    fn send(&mut self, kind: u32, args: &[u32]) -> Result<()> {
+        let mut packet = [0u8; PACKET];
+        for (slot, v) in packet
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(std::iter::once(&kind).chain(args))
+        {
+            slot.copy_from_slice(&v.to_le_bytes());
+        }
+        self.link.write(&packet, TIMEOUT)
+    }
+
+    fn reply(&mut self, kind: u32, timeout: Duration) -> Result<u32> {
+        let r = self.link.read(8, 8, timeout)?;
+        let word = |i: usize| u32::from_le_bytes([r[i], r[i + 1], r[i + 2], r[i + 3]]);
+        if word(0) != kind {
+            bail!(
+                "the device reported an error (reply {:#x}, code {})",
+                word(0),
+                word(4) as i32
+            );
+        }
+        Ok(word(4))
+    }
+
+    fn command(&mut self, kind: u32, args: &[u32], timeout: Duration) -> Result<u32> {
+        self.send(kind, args)?;
+        self.reply(kind, timeout)
+    }
+
+    /// The raw partition table, for saving to disk.
+    pub fn read_pit(&mut self) -> Result<Vec<u8>> {
+        let size = self.command(PIT, &[1], TIMEOUT)? as usize;
+        ensure!(
+            (1..=MAX_PIT).contains(&size),
+            "the device reported a {size}-byte partition table"
+        );
+        let mut data = Vec::with_capacity(size);
+        for part in 0..size.div_ceil(PIT_PART) {
+            self.send(PIT, &[2, part as u32])?;
+            let want = PIT_PART.min(size - data.len());
+            data.extend(self.link.read(want, PIT_PART, TIMEOUT)?);
+        }
+        data.truncate(size); // the last part may be padded
+        self.link.recv_empty();
+        self.command(PIT, &[3], TIMEOUT)?;
+        Pit::parse(&data)?;
+        Ok(data)
+    }
+
+    /// Announce the size of everything that will be flashed.
+    pub fn announce(&mut self, total: u64) -> Result<()> {
+        // Older bootloaders read only the low half; the rest of the packet is zero anyway.
+        let code = self.command(SESSION, &[2, total as u32, (total >> 32) as u32], TIMEOUT)?;
+        ensure!(code == 0, "the device refused the total size (code {code})");
+        Ok(())
+    }
+
+    /// Write `size` bytes from `data` to the partition described by `entry`.
+    pub fn flash(
+        &mut self,
+        entry: &Entry,
+        data: &mut dyn Read,
+        size: u64,
+        progress: &mut dyn FnMut(u64),
+    ) -> Result<()> {
+        ensure!(size > 0, "nothing to write");
+        self.command(TRANSFER, &[0], TIMEOUT)?;
+        let sequence = (self.part_size * self.parts_per_sequence) as u64;
+        let mut sent = 0u64;
+        let mut part = vec![0u8; self.part_size];
+        while sent < size {
+            let bytes = sequence.min(size - sent);
+            let parts = bytes.div_ceil(self.part_size as u64);
+            self.command(
+                TRANSFER,
+                &[2, (parts * self.part_size as u64) as u32],
+                TIMEOUT,
+            )?;
+            let mut left = bytes;
+            for index in 0..parts as u32 {
+                let n = left.min(self.part_size as u64) as usize;
+                data.read_exact(&mut part[..n])
+                    .context("the image ended too early")?;
+                part[n..].fill(0);
+                if index > 0 {
+                    self.link.send_empty();
+                }
+                self.link.write(&part, self.write_timeout)?;
+                let got = self.reply(FILE_PART, self.write_timeout)?;
+                ensure!(
+                    got == index,
+                    "the device confirmed part {got} instead of {index}"
+                );
+                left -= n as u64;
+                progress(sent + bytes - left);
+            }
+            sent += bytes;
+            let last = u32::from(sent == size);
+            let bytes = bytes as u32;
+            self.link.send_empty();
+            if entry.binary_type == 1 {
+                self.send(TRANSFER, &[3, 1, bytes, 1, entry.device_type, last])?;
+            } else {
+                self.send(
+                    TRANSFER,
+                    &[3, 0, bytes, 0, entry.device_type, entry.id, last],
+                )?;
+            }
+            self.link.send_empty();
+            // The device writes to storage here, which can take a while.
+            self.reply(TRANSFER, self.write_timeout)
+                .with_context(|| format!("writing {} failed", entry.partition))?;
+        }
+        Ok(())
+    }
+
+    pub fn end(mut self, reboot: bool) -> Result<()> {
+        self.command(END, &[0], TIMEOUT)?;
+        if reboot {
+            self.send(END, &[1])?;
+            // The device may restart before its answer gets out.
+            let _ = self.reply(END, Duration::from_secs(3));
+        }
+        Ok(())
+    }
+}

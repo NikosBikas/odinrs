@@ -1,0 +1,163 @@
+mod common;
+
+use std::io::Read;
+
+use common::{Part, Sim, pit};
+use moonflash::pit::{Entry, Pit};
+use moonflash::protocol::Session;
+use moonflash::transport::Transport;
+
+fn table() -> Vec<u8> {
+    pit(&[
+        Part(1, "boot", "boot.img", 65536),
+        Part(2, "super", "super.img", 0),
+        Part(3, "vbmeta", "vbmeta.img", 128),
+        Part(4, "userdata", "userdata.img", 0),
+    ])
+}
+
+fn pattern(len: usize) -> Vec<u8> {
+    (0..len).map(|i| (i * 31 + i / 251) as u8).collect()
+}
+
+fn flash_one(link: &mut dyn Transport, image: &[u8]) -> anyhow::Result<()> {
+    let mut s = Session::begin(link)?;
+    let p = Pit::parse(&s.read_pit()?)?;
+    let boot: Entry = p.by_filename("boot.img")?.unwrap().clone();
+    s.announce(image.len() as u64)?;
+    s.flash(&boot, &mut &image[..], image.len() as u64, &mut |_| {})?;
+    s.end(true)
+}
+
+#[test]
+fn reads_the_partition_table() {
+    let mut sim = Sim::new(table());
+    let mut s = Session::begin(&mut sim).unwrap();
+    assert_eq!(s.read_pit().unwrap(), table());
+    s.end(false).unwrap();
+    assert!(sim.ended && !sim.rebooted);
+}
+
+#[test]
+fn writes_exact_bytes_at_awkward_sizes() {
+    const PART: usize = 1 << 20;
+    for version in [1, 3] {
+        for len in [
+            1,
+            511,
+            PART - 1,
+            PART,
+            PART + 1,
+            30 * PART,
+            30 * PART + 1,
+            61 * PART + 7,
+        ] {
+            let image = pattern(len);
+            let mut sim = Sim::new(table());
+            sim.version = version;
+            flash_one(&mut sim, &image).unwrap();
+            assert!(sim.flash[&1] == image, "version {version}, {len} bytes");
+            assert_eq!(sim.total, len as u64);
+            assert!(sim.rebooted);
+        }
+    }
+}
+
+/// OdinMac issue 4: images over 4 GiB were cut short yet reported as written.
+#[test]
+fn images_over_4_gib_arrive_whole() {
+    let size = (4u64 << 30) + (512 << 20) + 5;
+    let mut sim = Sim::new(table());
+    sim.keep = false;
+    let mut s = Session::begin(&mut sim).unwrap();
+    let p = Pit::parse(&s.read_pit().unwrap()).unwrap();
+    s.announce(size).unwrap();
+    let mut seen = 0;
+    s.flash(
+        p.by_partition("super").unwrap().unwrap(),
+        &mut std::io::repeat(7).take(size),
+        size,
+        &mut |n| {
+            assert!(n > seen && n <= size);
+            seen = n;
+        },
+    )
+    .unwrap();
+    s.end(true).unwrap();
+    assert_eq!((sim.total, sim.written[&2], seen), (size, size, size));
+}
+
+#[test]
+fn device_errors_stop_the_flash() {
+    let mut sim = Sim::new(table());
+    sim.fail_writes = true;
+    let e = format!("{:#}", flash_one(&mut sim, &pattern(5000)).unwrap_err());
+    assert!(e.contains("writing boot failed") && e.contains("-4"), "{e}");
+    assert!(!sim.rebooted);
+}
+
+#[test]
+fn short_image_is_an_error() {
+    let mut sim = Sim::new(table());
+    let mut s = Session::begin(&mut sim).unwrap();
+    let p = Pit::parse(&s.read_pit().unwrap()).unwrap();
+    s.announce(100).unwrap();
+    assert!(
+        s.flash(&p.entries[0], &mut &[0u8; 50][..], 100, &mut |_| {})
+            .is_err()
+    );
+}
+
+/// OdinMac issue 3: Download Mode ignores a second handshake.
+#[test]
+fn silent_device_explains_the_way_out() {
+    struct Silent;
+    impl Transport for Silent {
+        fn write(&mut self, _: &[u8], _: std::time::Duration) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn read(&mut self, _: usize, _: usize, _: std::time::Duration) -> anyhow::Result<Vec<u8>> {
+            anyhow::bail!("the device didn't answer in time")
+        }
+    }
+    let e = Session::begin(&mut Silent).err().unwrap();
+    assert!(format!("{e:#}").contains("enter Download Mode again"));
+}
+
+#[test]
+fn damaged_partition_tables_are_rejected() {
+    let good = table();
+    assert!(Pit::parse(&good[..good.len() - 1]).is_err());
+    assert!(Pit::parse(&good[..10]).is_err());
+    assert!(Pit::parse(&[0; 200]).is_err());
+    let mut huge = good.clone();
+    huge[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(Pit::parse(&huge).is_err());
+}
+
+/// The same flash through a real serial port (a pseudo-terminal).
+#[cfg(unix)]
+#[test]
+fn works_over_a_serial_port() {
+    use moonflash::transport::Serial;
+    use serialport::{SerialPort, TTYPort};
+    use std::io::Write;
+    use std::time::Duration;
+
+    let (mut device, mut host) = TTYPort::pair().unwrap();
+    device.set_timeout(Duration::from_secs(20)).unwrap();
+    host.set_timeout(Duration::from_millis(100)).unwrap();
+    let image = pattern((2 << 20) + 12345);
+    let sim = std::thread::spawn(move || {
+        let mut sim = Sim::new(table());
+        while !sim.rebooted {
+            let mut m = vec![0; sim.next_len()];
+            device.read_exact(&mut m).unwrap();
+            sim.message(&m);
+            device.write_all(&sim.take_output()).unwrap();
+        }
+        (sim, device)
+    });
+    flash_one(&mut Serial::from_port(Box::new(host)), &image).unwrap();
+    assert!(sim.join().unwrap().0.flash[&1] == image);
+}
