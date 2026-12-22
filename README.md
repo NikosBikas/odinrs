@@ -3,8 +3,10 @@
 Flash Samsung devices in Download Mode from macOS, Linux and Windows. An Odin alternative written in Rust. Not affiliated with Samsung.
 
 > [!WARNING]
-> **Writing has not been tried on a real device yet.** Reading has: on an SM-T220 from macOS over USB, every
-> size that could be compared matched Android's own. Start with `detect` and `pit`, which write nothing. Flashing the wrong firmware can permanently damage a device.
+> **Tried on one device so far, an SM-T220 from macOS over USB.** Writing `boot` worked both times: the tablet
+> started, and `boot` read back identical to the file. Every partition size that could be compared matched Android's own.
+> Not tried on a real device: full firmware, any other partition or model, and writing from Windows or Linux.
+> Start with `detect` and `pit`, which write nothing. Flashing the wrong firmware can permanently damage a device.
 
 ## The app
 
