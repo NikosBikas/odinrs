@@ -5,7 +5,7 @@ use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use anyhow::{Result, ensure};
-use moonflash::transport::Transport;
+use odinrs::transport::Transport;
 
 pub struct Part<'a>(pub u32, pub &'a str, pub &'a str, pub u32);
 

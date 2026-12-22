@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use common::{Part, pit};
 use lz4_flex::frame::FrameEncoder;
 use md5::{Digest, Md5};
-use moonflash::firmware::{Checksum, Package, model_in_name};
-use moonflash::pit::Pit;
-use moonflash::plan::{Request, Slot};
+use odinrs::firmware::{Checksum, Package, model_in_name};
+use odinrs::pit::Pit;
+use odinrs::plan::{Request, Slot};
 
 fn lz4(data: &[u8]) -> Vec<u8> {
     let mut e = FrameEncoder::new(Vec::new());

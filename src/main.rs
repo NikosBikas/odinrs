@@ -3,11 +3,11 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Parser, Subcommand};
-use moonflash::firmware::{Checksum, Package};
-use moonflash::pit::Pit;
-use moonflash::plan::{Item, Request, Slot};
-use moonflash::protocol::Session;
-use moonflash::transport::{self, Kind};
+use odinrs::firmware::{Checksum, Package};
+use odinrs::pit::Pit;
+use odinrs::plan::{Item, Request, Slot};
+use odinrs::protocol::Session;
+use odinrs::transport::{self, Kind};
 
 /// Flash Samsung devices in Download Mode.
 #[derive(Parser)]

@@ -348,20 +348,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "moonflash"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "lz4_flex",
- "md-5",
- "nusb",
- "serialport",
- "tar",
- "tempfile",
-]
-
-[[package]]
 name = "nix"
 version = "0.26.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -392,6 +378,20 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "odinrs"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "lz4_flex",
+ "md-5",
+ "nusb",
+ "serialport",
+ "tar",
+ "tempfile",
 ]
 
 [[package]]

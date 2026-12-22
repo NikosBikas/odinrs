@@ -3,9 +3,9 @@ mod common;
 use std::io::Read;
 
 use common::{Part, Sim, pit};
-use moonflash::pit::{Entry, Pit};
-use moonflash::protocol::Session;
-use moonflash::transport::Transport;
+use odinrs::pit::{Entry, Pit};
+use odinrs::protocol::Session;
+use odinrs::transport::Transport;
 
 fn table() -> Vec<u8> {
     pit(&[
@@ -139,7 +139,7 @@ fn damaged_partition_tables_are_rejected() {
 #[cfg(unix)]
 #[test]
 fn works_over_a_serial_port() {
-    use moonflash::transport::Serial;
+    use odinrs::transport::Serial;
     use serialport::{SerialPort, TTYPort};
     use std::io::Write;
     use std::time::Duration;

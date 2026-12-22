@@ -1,6 +1,6 @@
-# moonflash
+# OdinRS
 
-Flash Samsung devices in Download Mode from macOS, Linux and Windows. One Rust program, no Odin needed.
+Flash Samsung devices in Download Mode from macOS, Linux and Windows. An Odin alternative written in Rust. Not affiliated with Samsung.
 
 > [!WARNING]
 > **Not yet tried on a real device.** It passes its tests against a simulated one, and that simulation is
@@ -10,18 +10,18 @@ Flash Samsung devices in Download Mode from macOS, Linux and Windows. One Rust p
 ## Commands
 
 ```bash
-moonflash detect                          # is a device in Download Mode? sends it nothing
-moonflash pit --save my-device.pit        # read its partition table, then restart it
-moonflash inspect AP_*.tar.md5            # verify checksums and list the images
+odinrs detect                          # is a device in Download Mode? sends it nothing
+odinrs pit --save my-device.pit        # read its partition table, then restart it
+odinrs inspect AP_*.tar.md5            # verify checksums and list the images
 
 # See what would happen, without a device
-moonflash flash --ap AP_*.tar.md5 --only boot --dry-run my-device.pit
+odinrs flash --ap AP_*.tar.md5 --only boot --dry-run my-device.pit
 
 # Restore only the stock boot image
-moonflash flash --ap AP_*.tar.md5 --only boot --model SM-T220
+odinrs flash --ap AP_*.tar.md5 --only boot --model SM-T220
 
 # Write a single image
-moonflash flash --partition boot=boot.img
+odinrs flash --partition boot=boot.img
 ```
 
 Full firmware takes `--bl`, `--ap`, `--cp` and `--csc`. It shows the plan and waits for you to type `flash`.

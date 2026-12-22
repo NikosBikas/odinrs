@@ -1,4 +1,4 @@
-moonflash implements Samsung's Download Mode protocol based on the source of Heimdall,
+OdinRS implements Samsung's Download Mode protocol based on the source of Heimdall,
 https://github.com/Benjamin-Dobell/Heimdall, whose license follows.
 
 Behaviour was also compared with Thor (https://github.com/Samsung-Loki/Thor, MPL-2.0) and
