@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="932" height="444" viewBox="0 0 932 444" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+<g transform="translate(0 0)"><rect x=".5" y=".5" width="299" height="213" rx="14" fill="#f6f8fa" stroke="#d1d9e0"/><rect x="24" y="24" width="44" height="44" rx="11" fill="#1d5bd8"/><path transform="translate(34 34)" d="M13 2 5 13.5h6L10 22l9-12.5h-6.5z" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="24" y="100" font-size="17" font-weight="600" fill="#1f2328">Flash</text>
+<text x="24" y="130" font-size="13.5" fill="#59636e">A firmware zip, or its BL, AP, CP</text>
+<text x="24" y="150" font-size="13.5" fill="#59636e">and CSC files. Or just one</text>
+<text x="24" y="170" font-size="13.5" fill="#59636e">partition, taken from the full</text>
+<text x="24" y="190" font-size="13.5" fill="#59636e">package or a single image.</text>
+</g>
+<g transform="translate(316 0)"><rect x=".5" y=".5" width="299" height="213" rx="14" fill="#f6f8fa" stroke="#d1d9e0"/><rect x="24" y="24" width="44" height="44" rx="11" fill="#1d5bd8"/><path transform="translate(34 34)" d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="24" y="100" font-size="17" font-weight="600" fill="#1f2328">See it before it&#x27;s written</text>
+<text x="24" y="130" font-size="13.5" fill="#59636e">The plan lists every partition,</text>
+<text x="24" y="150" font-size="13.5" fill="#59636e">matched with the device&#x27;s own</text>
+<text x="24" y="170" font-size="13.5" fill="#59636e">table. Nothing is written until</text>
+<text x="24" y="190" font-size="13.5" fill="#59636e">you agree.</text>
+</g>
+<g transform="translate(632 0)"><rect x=".5" y=".5" width="299" height="213" rx="14" fill="#f6f8fa" stroke="#d1d9e0"/><rect x="24" y="24" width="44" height="44" rx="11" fill="#1d5bd8"/><path transform="translate(34 34)" d="M12 2.5 4 5.5v6c0 5 3.4 8.4 8 10 4.6-1.6 8-5 8-10v-6zM8.5 12l2.5 2.5 4.5-5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="24" y="100" font-size="17" font-weight="600" fill="#1f2328">Stops bad files</text>
+<text x="24" y="130" font-size="13.5" fill="#59636e">Damaged packages, mixed models</text>
+<text x="24" y="150" font-size="13.5" fill="#59636e">and images that don&#x27;t fit. The</text>
+<text x="24" y="170" font-size="13.5" fill="#59636e">bootloader, your data and the</text>
+<text x="24" y="190" font-size="13.5" fill="#59636e">IMEI each need your permission.</text>
+</g>
+<g transform="translate(0 230)"><rect x=".5" y=".5" width="299" height="213" rx="14" fill="#f6f8fa" stroke="#d1d9e0"/><rect x="24" y="24" width="44" height="44" rx="11" fill="#1d5bd8"/><path transform="translate(34 34)" d="M4 8.5v11h16v-11M2.5 4h19v4.5h-19zM12 11v5.5M9.5 14l2.5 2.5 2.5-2.5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="24" y="100" font-size="17" font-weight="600" fill="#1f2328">Back up and restore</text>
+<text x="24" y="130" font-size="13.5" fill="#59636e">Copies the partitions you choose</text>
+<text x="24" y="150" font-size="13.5" fill="#59636e">and compares each one with the</text>
+<text x="24" y="170" font-size="13.5" fill="#59636e">device. Restore them together</text>
+<text x="24" y="190" font-size="13.5" fill="#59636e">from one folder. Needs root.</text>
+</g>
+<g transform="translate(316 230)"><rect x=".5" y=".5" width="299" height="213" rx="14" fill="#f6f8fa" stroke="#d1d9e0"/><rect x="24" y="24" width="44" height="44" rx="11" fill="#1d5bd8"/><path transform="translate(34 34)" d="M20 12a8 8 0 1 1-2.6-5.9M20.5 3v4.5H16" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="24" y="100" font-size="17" font-weight="600" fill="#1f2328">Restart without buttons</text>
+<text x="24" y="130" font-size="13.5" fill="#59636e">Into Download Mode, recovery or</text>
+<text x="24" y="150" font-size="13.5" fill="#59636e">Android, with USB debugging on.</text>
+<text x="24" y="170" font-size="13.5" fill="#59636e">Leaving Download Mode works</text>
+<text x="24" y="190" font-size="13.5" fill="#59636e">without it.</text>
+</g>
+<g transform="translate(632 230)"><rect x=".5" y=".5" width="299" height="213" rx="14" fill="#f6f8fa" stroke="#d1d9e0"/><rect x="24" y="24" width="44" height="44" rx="11" fill="#1d5bd8"/><path transform="translate(34 34)" d="M2.5 4h19v16h-19zM6.5 9l3 3-3 3M12 15.5h5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="24" y="100" font-size="17" font-weight="600" fill="#1f2328">Commands and AI agents</text>
+<text x="24" y="130" font-size="13.5" fill="#59636e">The same checks from a terminal,</text>
+<text x="24" y="150" font-size="13.5" fill="#59636e">with JSON output. An agent can</text>
+<text x="24" y="170" font-size="13.5" fill="#59636e">write only a plan that was</text>
+<text x="24" y="190" font-size="13.5" fill="#59636e">already reviewed.</text>
+</g>
+</svg>
