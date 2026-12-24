@@ -8,12 +8,20 @@ use eframe::egui::{
 };
 
 use super::widgets::{
-    AMBER, BLUE, BLUE_DEEP, GREEN, Icon, RED, SLATE, bold, colors, icon, icon_button, icon_label,
-    primary, quiet, secondary, strong, tabs, weak,
+    AMBER, Accent, BLUE, BLUE_DEEP, GREEN, Icon, RED, SLATE, accent, bold, choices, colors, icon,
+    icon_button, icon_label, primary, secondary, secondary_if, set_accent, strong, swatches, tab,
+    weak,
 };
-use super::{App, Contents, Mode, Picked, RISKS, Risk, SLOTS, Stage, Tab, stem};
+use super::{
+    App, Ask, BackupState, Choice, Contents, Entry, Level, Mode, Page, Picked, RISKS, Risk, SLOTS,
+    Stage, THEMES, stem,
+};
+use crate::adb::Target;
+use crate::backup::Group;
+use crate::device::Build;
 use crate::job::{CANT_OPEN, Row};
-use crate::plan::{Slot, is_device_data};
+use crate::plan::{DOWNGRADE, Slot, is_device_data};
+use crate::report;
 
 pub fn key(slot: Slot) -> &'static str {
     match slot {
@@ -71,6 +79,7 @@ pub fn plain(error: &str) -> String {
         .replace(" Add --allow-wipe if you mean it.", "")
         .replace(" Add --allow-device-data if you mean it.", "")
         .replace(", or add --allow-wipe", "")
+        .replace("Open it with --zip instead", "Add it by itself")
         .replace("pick one with --port", "connect only one");
     let mut chars = e.chars();
     let mut e: String = chars
@@ -100,6 +109,8 @@ fn advice(error: &str) -> String {
         format!("Close other flashing tools, reconnect the cable and try again.{system}")
     } else if e.contains("no partition on this device matches") {
         "Check the model in the firmware's file name. If it's right, go back and untick the image named above.".into()
+    } else if e.contains("since the backup was made") {
+        "Go back and untick that partition, or use another backup.".into()
     } else if e.contains("different models") || e.contains("the firmware is for") {
         "Go back and use files made for this exact model.".into()
     } else if e.contains("holds only") {
@@ -155,7 +166,33 @@ impl App {
             progress: None,
         };
         let devices = self.devices();
+        if let (Stage::Setup, BackupState::Running(_, progress)) = (&self.stage, &self.backup) {
+            let part = progress
+                .as_ref()
+                .map_or(0.0, |p| p.done as f32 / p.total.max(1) as f32);
+            return Band {
+                progress: Some(part),
+                ..band(
+                    BLUE,
+                    Icon::Plug,
+                    "Backing up",
+                    "Don't unplug the device or close this window.".into(),
+                )
+            };
+        }
         match &self.stage {
+            Stage::Setup if self.leaving => band(
+                SLATE,
+                Icon::Plug,
+                "Leaving Download Mode",
+                "The device should restart by itself. Nothing is written.".into(),
+            ),
+            Stage::Setup if self.restarting.is_some() => band(
+                SLATE,
+                Icon::Plug,
+                "Restarting the device",
+                "This takes a few seconds.".into(),
+            ),
             Stage::Setup if self.used_up => band(
                 AMBER,
                 Icon::Warning,
@@ -174,23 +211,31 @@ impl App {
                 .into(),
             ),
             Stage::Setup => match devices.count {
+                0 if devices.android > 0 => band(
+                    SLATE,
+                    Icon::Plug,
+                    "Device is on",
+                    if self.adb.is_some() && devices.debugging {
+                        "Ready to back up. To flash, enter Download Mode."
+                    } else if self.adb.is_some() {
+                        "Turn on USB debugging to restart it or back it up from here."
+                    } else {
+                        "To flash, turn it off and enter Download Mode."
+                    }
+                    .into(),
+                ),
                 0 => band(
                     SLATE,
                     Icon::Plug,
                     "No device",
-                    "Connect it with a USB cable and put it in Download Mode.".into(),
+                    "Connect it with a USB cable.".into(),
                 ),
-                1 => {
-                    let port = devices
-                        .port
-                        .map(|p| format!(" on {}", p.trim_start_matches("/dev/")));
-                    band(
-                        BLUE,
-                        Icon::Plug,
-                        "Device connected",
-                        format!("In Download Mode{}", port.unwrap_or_default()),
-                    )
-                }
+                1 => band(
+                    BLUE,
+                    Icon::Plug,
+                    "In Download Mode",
+                    "Ready to flash or restore.".into(),
+                ),
                 n => band(
                     AMBER,
                     Icon::Warning,
@@ -267,44 +312,229 @@ impl App {
         }
     }
 
-    pub(super) fn draw(&mut self, ui: &mut Ui) {
-        self.header(ui);
+    /// Read before the first use. Everything on it can really happen.
+    fn welcome_page(&mut self, ui: &mut Ui) {
         let c = colors(ui);
-        if let Some(tab) = self.tab {
-            egui::Panel::right("side")
-                .exact_size(232.0)
-                .resizable(false)
-                .show_separator_line(false)
-                .frame(egui::Frame::new().fill(c.side).inner_margin(16.0))
-                .show(ui, |ui| self.side(ui, tab));
-        }
-        egui::Panel::bottom("actions")
+        let ctx = ui.ctx().clone();
+        let margin = egui::Margin {
+            left: 20,
+            right: 20,
+            top: 20 + self.title_bar as i8,
+            bottom: 14,
+        };
+        egui::Panel::bottom("welcome")
             .show_separator_line(false)
             .frame(
                 egui::Frame::new()
                     .fill(c.ground)
                     .inner_margin(egui::Margin::symmetric(20, 14)),
             )
-            .show(ui, |ui| self.actions(ui));
+            .show(ui, |ui| {
+                column(ui, |ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.set_min_height(30.0);
+                        if primary(ui, "I understand", c.fill, true).clicked() {
+                            self.welcome = false;
+                            self.save_look(&ctx);
+                        }
+                        if secondary(ui, "Quit").clicked() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                            ui.checkbox(&mut self.skip_welcome, "Don't show this again");
+                        });
+                    });
+                });
+            });
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(c.ground).inner_margin(margin))
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+ column(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        icon_label(ui, Icon::Warning, c.warn, 18.0);
+                        ui.heading("Before you flash anything");
+                    });
+                    ui.add_space(6.0);
+                    ui.label("OdinRS changes the software your device needs to start. You use it at your own risk, and it comes without any warranty.");
+                    ui.add_space(14.0);
+                    for (name, text) in [
+                        ("What can go wrong", "The wrong files, or an interrupted write, can erase your data or leave the device unable to start. Some damage can't be repaired."),
+                        ("Warranty", "Unofficial software can void your warranty and permanently turn off Samsung features that depend on Knox."),
+                        ("Stay safe", "Use firmware for your exact model. Back up first. Charge the device, and don't unplug it while OdinRS is writing."),
+                        ("Your own device", "Only use OdinRS on a device that is yours, or that you're allowed to change. It isn't made or supported by Samsung."),
+                    ] {
+                        entry(ui, name, Line::Text, |ui| {
+                            ui.label(text);
+                        });
+                    }
+ });
+                });
+            });
+    }
+
+    pub(super) fn draw(&mut self, ui: &mut Ui) {
+        if self.welcome {
+            self.welcome_page(ui);
+            return;
+        }
+        self.nav(ui);
+        self.header(ui);
+        let c = colors(ui);
+        // Pages without anything to press get the room.
+        if !matches!(self.page, Page::Device | Page::Guide | Page::Options) {
+            egui::Panel::bottom("actions")
+                .show_separator_line(false)
+                .frame(
+                    egui::Frame::new()
+                        .fill(c.ground)
+                        .inner_margin(egui::Margin::symmetric(20, 14)),
+                )
+                .show(ui, |ui| {
+                    column(ui, |ui| match self.page {
+                        Page::Log => self.log_actions(ui),
+                        Page::Backup => self.backup_actions(ui),
+                        _ => self.actions(ui),
+                    });
+                });
+        }
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(c.ground))
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
+                    // Each page keeps its own place.
+                    .id_salt(self.page as u8)
                     .auto_shrink(false)
+                    .stick_to_bottom(self.page == Page::Log)
                     .show(ui, |ui| {
                         egui::Frame::new()
-                            .inner_margin(egui::Margin::symmetric(20, 14))
+                            .inner_margin(egui::Margin::symmetric(20, 16))
                             .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                self.main(ui);
+                                column(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    if let Some(note) = &self.device_note
+                                        && self.page != Page::Log
+                                    {
+                                        notice(ui, note, None);
+                                        ui.add_space(10.0);
+                                    }
+                                    match self.page {
+                                        Page::Flash | Page::Restore => self.main(ui),
+                                        Page::Backup => self.backup_page(ui),
+                                        Page::Device => self.device_page(ui),
+                                        Page::Guide => guide(ui),
+                                        Page::Log => self.log_page(ui),
+                                        Page::Options => self.options(ui),
+                                    }
+                                });
                             });
                     });
             });
     }
 
+    /// The only navigation: jobs on the left, help and settings on the right.
+    fn nav(&mut self, ui: &mut Ui) {
+        // Full screen has no window buttons.
+        let full = ui.input(|i| i.viewport().fullscreen == Some(true));
+        let title_bar = if full { 0.0 } else { self.title_bar };
+        let c = colors(ui);
+        let busy = !matches!(self.stage, Stage::Setup);
+        let mut chosen = None;
+        let shown = egui::Panel::top("nav")
+            .show_separator_line(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(c.ground)
+                    .inner_margin(egui::Margin {
+                        left: 20,
+                        right: 20,
+                        top: 4 + title_bar as i8,
+                        bottom: 0,
+                    }),
+            )
+            .show(ui, |ui| {
+                column(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 20.0;
+                        for (page, name) in [
+                            (Page::Flash, "Flash"),
+                            (Page::Backup, "Back up"),
+                            (Page::Restore, "Restore"),
+                            (Page::Device, "Device"),
+                        ] {
+                            // One flash at a time: its page is the one to finish on.
+                            let other = busy
+                                && matches!(page, Page::Flash | Page::Restore)
+                                && page != self.job_page();
+                            if tab(ui, name, self.page == page, !other).clicked() {
+                                chosen = Some(page);
+                            }
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing.x = 16.0;
+                            for (page, name) in [
+                                (Page::Options, "Options"),
+                                (Page::Log, "Log"),
+                                (Page::Guide, "Guide"),
+                            ] {
+                                if tab(ui, name, self.page == page, true).clicked() {
+                                    chosen = Some(page);
+                                }
+                            }
+                        });
+                    });
+                });
+            });
+        let r = shown.response.rect;
+        ui.painter()
+            .hline(r.x_range(), r.bottom(), Stroke::new(1.0, c.line));
+        if let Some(page) = chosen {
+            self.open(page);
+        }
+    }
+
+    /// Why a device that is on can't be asked to do anything.
+    fn no_adb(&self) -> Option<&'static str> {
+        if self.adb.is_none() {
+            Some(
+                "This needs adb, from Android's platform-tools. Install it, then open OdinRS again.",
+            )
+        } else if !self.devices().debugging {
+            Some("USB debugging is off on the device. The Device page shows how to turn it on.")
+        } else {
+            None
+        }
+    }
+
+    /// Whether the device can go into Download Mode (true) or out of it (false)
+    /// from here.
+    fn mode_switch(&self) -> Option<bool> {
+        let devices = self.devices();
+        let copying = matches!(
+            self.backup,
+            BackupState::Listing(_) | BackupState::Running(..)
+        );
+        if !matches!(self.stage, Stage::Setup)
+            || copying
+            || self.leaving
+            || self.restarting.is_some()
+        {
+            None
+        } else if devices.count == 0 && devices.android == 1 {
+            Some(true)
+        // After a failed write the device should stay where it can be repaired.
+        } else if devices.count == 1 && !self.used_up && !self.incomplete {
+            Some(false)
+        } else {
+            None
+        }
+    }
+
     /// One line that says where the whole job is. Writing fills its lower edge.
     fn header(&mut self, ui: &mut Ui) {
         let status = self.status();
+        let switch = self.mode_switch();
+        let mut pressed = false;
         let c = colors(ui);
         let color = match status.ground {
             GREEN => c.good,
@@ -321,57 +551,80 @@ impl App {
                     .fill(c.ground)
                     .inner_margin(egui::Margin {
                         left: 20,
-                        right: 12,
-                        top: 10,
-                        bottom: 10,
+                        right: 20,
+                        top: 12,
+                        bottom: 12,
                     }),
             )
             .show(ui, |ui| {
-                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    ui.spacing_mut().button_padding.x = 8.0;
-                    for (tab, name) in [
-                        (Tab::Options, "Options"),
-                        (Tab::Log, "Log"),
-                        (Tab::Guide, "Guide"),
-                    ] {
-                        let on = self.tab == Some(tab);
-                        if quiet(ui, name, on).clicked() {
-                            self.tab = (!on).then_some(tab);
-                        }
-                    }
-                    ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
-                        ui.spacing_mut().item_spacing = vec2(10.0, 1.0);
-                        let (dot, _) = ui.allocate_exact_size(vec2(14.0, 20.0), Sense::hover());
-                        if outcome {
-                            let mark = Rect::from_center_size(dot.center(), vec2(14.0, 14.0));
-                            icon(ui, mark, status.icon, color);
-                        } else {
-                            ui.painter().circle_filled(dot.center(), 4.0, color);
-                        }
-                        ui.vertical(|ui| {
-                            ui.set_width(ui.available_width() - 12.0);
-                            let percent =
-                                status.progress.map(|f| format!("{}%", (f * 100.0) as u32));
-                            let title = match &percent {
-                                Some(p) => format!("{}  {p}", status.title),
-                                None => status.title.clone(),
+                column(ui, |ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                        if let Some(enter) = switch {
+                            let name = if enter {
+                                "Enter Download Mode"
+                            } else {
+                                "Exit Download Mode"
                             };
-                            let title_color = if outcome { color } else { c.text };
-                            ui.label(strong(title, 15.0).color(title_color));
-                            let detail = RichText::new(&status.detail).size(13.0).color(c.weak);
-                            let detail = ui.add(egui::Label::new(detail).wrap());
-                            let spoken = match percent {
-                                Some(p) => format!("{}, {p}. {}", status.title, status.detail),
-                                None => format!("{}. {}", status.title, status.detail),
-                            };
-                            detail.widget_info(|| {
-                                WidgetInfo::labeled(egui::accesskit::Role::Status, true, &spoken)
+                            // Centred on the two lines beside it.
+                            pressed = egui::Frame::new()
+                                .inner_margin(egui::Margin {
+                                    top: 4,
+                                    ..Default::default()
+                                })
+                                .show(ui, |ui| {
+                                    let why = self.no_adb().filter(|_| enter);
+                                    let button = secondary_if(ui, name, why.is_none());
+                                    button
+                                        .on_disabled_hover_text(why.unwrap_or_default())
+                                        .clicked()
+                                })
+                                .inner;
+                        }
+                        ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
+                            ui.spacing_mut().item_spacing = vec2(10.0, 1.0);
+                            let (dot, _) = ui.allocate_exact_size(vec2(14.0, 20.0), Sense::hover());
+                            if outcome {
+                                let mark = Rect::from_center_size(dot.center(), vec2(14.0, 14.0));
+                                icon(ui, mark, status.icon, color);
+                            } else {
+                                ui.painter().circle_filled(dot.center(), 4.0, color);
+                            }
+                            ui.vertical(|ui| {
+                                ui.set_width(ui.available_width() - 12.0);
+                                let percent =
+                                    status.progress.map(|f| format!("{}%", (f * 100.0) as u32));
+                                let title = match &percent {
+                                    Some(p) => format!("{}  {p}", status.title),
+                                    None => status.title.clone(),
+                                };
+                                let title_color = if outcome { color } else { c.text };
+                                ui.label(strong(title, 15.0).color(title_color));
+                                let detail = RichText::new(&status.detail).size(13.0).color(c.weak);
+                                let detail = ui.add(egui::Label::new(detail).wrap());
+                                let spoken = match percent {
+                                    Some(p) => format!("{}, {p}. {}", status.title, status.detail),
+                                    None => format!("{}. {}", status.title, status.detail),
+                                };
+                                detail.widget_info(|| {
+                                    WidgetInfo::labeled(
+                                        egui::accesskit::Role::Status,
+                                        true,
+                                        &spoken,
+                                    )
+                                });
                             });
                         });
                     });
                 });
             });
+        if pressed {
+            let ctx = ui.ctx().clone();
+            if switch == Some(true) {
+                self.restart_into(&ctx, Target::Download);
+            } else {
+                self.leave_download_mode(&ctx);
+            }
+        }
         let r = shown.response.rect;
         let p = ui.painter();
         p.hline(r.x_range(), r.bottom(), Stroke::new(1.0, c.line));
@@ -383,56 +636,188 @@ impl App {
         }
     }
 
-    fn side(&mut self, ui: &mut Ui, tab: Tab) {
-        match tab {
-            Tab::Guide => guide(ui),
-            Tab::Options => self.options(ui),
-            Tab::Log => {
-                if self.log.is_empty() {
-                    ui.label(weak(
-                        ui,
-                        "Each step appears here once you start. You can copy it if you need help.",
-                    ));
-                    return;
+    fn log_actions(&mut self, ui: &mut Ui) {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.set_min_height(30.0);
+            if !self.log.is_empty() {
+                let copied = self
+                    .copied
+                    .is_some_and(|at| at.elapsed().as_secs_f32() < 2.0);
+                let name = if copied { "Copied" } else { "Copy log" };
+                if secondary(ui, name).clicked() {
+                    // All of it, whatever is shown: the steps before an error explain it.
+                    let lines = self
+                        .log
+                        .iter()
+                        .map(|l| format!("{:>8.1}  {}\n", l.at, l.text));
+                    ui.ctx().copy_text(lines.collect());
+                    self.copied = Some(std::time::Instant::now());
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(2100));
                 }
-                let text = self.log.join("\n");
-                if secondary(ui, "Copy log").clicked() {
-                    ui.ctx().copy_text(text);
+                if secondary(ui, "Clear log").clicked() {
+                    self.log.clear();
+                    self.only_problems = false;
+                    self.copied = None;
                 }
-                ui.add_space(6.0);
-                egui::ScrollArea::vertical()
-                    .auto_shrink(false)
-                    .stick_to_bottom(true)
-                    .show(ui, |ui| {
-                        for line in &self.log {
-                            ui.add(
-                                egui::Label::new(RichText::new(line).size(13.0))
-                                    .selectable(true)
-                                    .wrap(),
-                            );
-                        }
-                    });
             }
+            let reports = self.home.as_deref().map(report::folder);
+            if let Some(dir) = reports.filter(|d| d.is_dir())
+                && secondary(ui, "Show reports").clicked()
+                && let Err(e) = show_folder(&dir)
+            {
+                self.fail(format!("Can't open {}: {e}", dir.display()));
+            }
+            if !self.log.is_empty() {
+                let problems = self.log.iter().filter(|l| l.problem()).count();
+                let name = format!("Problems ({problems})");
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    // As high as the buttons, so both sides line up.
+                    ui.spacing_mut().interact_size.y = 30.0;
+                    choices(
+                        ui,
+                        &mut self.only_problems,
+                        &[(false, "Everything"), (true, &name)],
+                    );
+                });
+            }
+        });
+    }
+
+    fn log_page(&self, ui: &mut Ui) {
+        let c = colors(ui);
+        if self.log.is_empty() {
+            ui.label(weak(
+                ui,
+                "Each step appears here as it happens, with the time since OdinRS opened.",
+            ));
+            return;
+        }
+        if self.only_problems && !self.log.iter().any(Entry::problem) {
+            ui.label(weak(ui, "No warnings or errors."));
+            return;
+        }
+        ui.spacing_mut().item_spacing.y = 3.0;
+        for line in &self.log {
+            if self.only_problems && !line.problem() {
+                continue;
+            }
+            let (mark, color) = match line.level {
+                Level::Step => (None, c.text),
+                Level::Done => (Some(Icon::Check), c.good),
+                Level::Warning => (Some(Icon::Warning), c.warn),
+                Level::Error => (Some(Icon::Cross), c.bad),
+            };
+            ui.horizontal_top(|ui| {
+                let (rect, _) = ui.allocate_exact_size(vec2(60.0, 18.0), Sense::hover());
+                let at = line.at as u64;
+                ui.painter().text(
+                    rect.left_top(),
+                    Align2::LEFT_TOP,
+                    if at < 60 {
+                        format!("{at}s")
+                    } else {
+                        format!("{}m {:02}s", at / 60, at % 60)
+                    },
+                    FontId::proportional(13.0),
+                    c.weak,
+                );
+                let (rect, _) = ui.allocate_exact_size(vec2(14.0, 18.0), Sense::hover());
+                if let Some(mark) = mark {
+                    let place = Rect::from_center_size(rect.center(), vec2(13.0, 13.0));
+                    icon(ui, place, mark, color);
+                }
+                ui.add(
+                    egui::Label::new(RichText::new(&line.text).size(13.0).color(color))
+                        .selectable(true)
+                        .wrap(),
+                );
+            });
         }
     }
 
     fn options(&mut self, ui: &mut Ui) {
-        ui.checkbox(&mut self.restart, "Restart the device when finished");
-        ui.add_space(14.0);
-        let label = ui.label(strong("Check the model", 14.0));
-        ui.add(
-            egui::TextEdit::singleline(&mut self.model)
-                .hint_text("SM-T220")
-                .margin(vec2(8.0, 5.0)),
-        )
-        .labelled_by(label.id);
-        ui.label(weak(
-            ui,
-            "Optional. Stops if the firmware's file name is for a different model.",
-        ));
-        ui.add_space(18.0);
-        ui.label(strong("Never does", 14.0));
-        ui.label(weak(ui, "OdinRS doesn't re-partition. Writing the bootloader or erasing data always asks first, next to the file that does it."));
+        let ctx = ui.ctx().clone();
+        entry(ui, "Theme", Line::Control, |ui| {
+            let mut theme = ctx.options(|o| o.theme_preference);
+            if choices(ui, &mut theme, &THEMES) {
+                ctx.set_theme(theme);
+                self.save_look(&ctx);
+            }
+        });
+        entry(ui, "Colour", Line::Control, |ui| {
+            let mut chosen: Accent = accent(&ctx);
+            if swatches(ui, &mut chosen) {
+                set_accent(&ctx, chosen);
+                self.save_look(&ctx);
+            }
+        });
+        entry(ui, "When finished", Line::Text, |ui| {
+            ui.checkbox(&mut self.restart, "Restart the device");
+        });
+        entry(ui, "Safety notice", Line::Control, |ui| {
+            if secondary(ui, "Read it again").clicked() {
+                self.welcome = true;
+            }
+        });
+        entry(ui, "Never does", Line::Text, |ui| {
+            ui.label(weak(ui, "OdinRS doesn't re-partition. Writing the bootloader or erasing data always asks first, next to the file that does it."));
+        });
+    }
+
+    fn device_page(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        self.restart_row(ui);
+        entry(ui, "Firmware check", Line::Text, |ui| {
+            ui.label("Tell OdinRS what's installed on your device. It then stops firmware made for another model, and warns you before you go back to an older version.");
+            ui.label(weak(ui, "Optional. You can flash without it."));
+            ui.add_space(4.0);
+            let connected = self.no_adb().is_none() && self.devices().android == 1;
+            if self.reading.is_some() {
+                ui.horizontal(|ui| {
+                    ui.set_min_height(30.0);
+                    ui.spinner();
+                    ui.label("Reading from the device...");
+                });
+            } else if connected {
+                if secondary(ui, "Fill in from the device").clicked() {
+                    self.read_installed(&ctx);
+                }
+                ui.label(weak(ui, "Or type the build number yourself:"));
+            } else {
+                ui.label(weak(ui, "Connect the device while it's on, with USB debugging, to have this filled in for you. Or type it:"));
+            }
+            if let Some(why) = &self.read_failed {
+                ui.label(RichText::new(why).size(13.0).color(colors(ui).bad));
+            }
+            ui.horizontal(|ui| {
+                let edit = egui::TextEdit::singleline(&mut self.current_build)
+                    .hint_text("Build number")
+                    .desired_width(210.0)
+                    .margin(vec2(8.0, 6.0));
+                ui.add(edit).on_hover_text("Build number");
+                if let Some(b) = Build::parse(&self.current_build) {
+                    icon_label(ui, Icon::Check, colors(ui).good, 14.0);
+                    ui.label(format!("On, for SM-{}", b.model));
+                }
+            });
+            let typed = !self.current_build.trim().is_empty();
+            if typed && Build::parse(&self.current_build).is_none() {
+                let why = "This isn't a full build number yet. Copy all of it.";
+                ui.label(RichText::new(why).size(13.0).color(colors(ui).bad));
+            }
+            ui.label(weak(ui, "On the device, open Settings, About, Software information and look for Build number."));
+        });
+        entry(ui, "Ask the device", Line::Text, |ui| {
+            ui.checkbox(
+                &mut self.ask_device,
+                "Check the model again in Download Mode",
+            );
+            ui.label(weak(
+                ui,
+                "Leave this off unless you need it. Some devices refuse to connect afterwards. If yours does, enter Download Mode again and turn this off.",
+            ));
+        });
     }
 
     fn main(&mut self, ui: &mut Ui) {
@@ -453,9 +838,15 @@ impl App {
                     notice(ui, risk.reminder(), None);
                     ui.add_space(6.0);
                 }
+                let (warnings, notes): (Vec<_>, Vec<_>) =
+                    notes.iter().partition(|n| n.starts_with(DOWNGRADE));
+                for warning in warnings {
+                    notice(ui, &plain(warning), None);
+                    ui.add_space(6.0);
+                }
                 for note in notes {
-                    ui.add_space(4.0);
                     ui.label(weak(ui, plain(note)));
+                    ui.add_space(4.0);
                 }
                 ui.add_space(4.0);
                 rows_ui(ui, rows, None, 0.0);
@@ -524,22 +915,88 @@ impl App {
         }
     }
 
+    fn restoring(&mut self, ui: &mut Ui) {
+        let mut open = false;
+        entry(ui, "Backup folder", Line::Control, |ui| {
+            ui.horizontal(|ui| {
+                let text = if self.restore.is_some() {
+                    "Change..."
+                } else {
+                    "Choose folder..."
+                };
+                open = secondary(ui, text).clicked();
+                if let Some(name) = self.restore.as_ref().and_then(|r| r.folder.file_name()) {
+                    ui.add(egui::Label::new(name.to_string_lossy()).truncate());
+                }
+            });
+            if self.restore.is_none() {
+                ui.label(weak(
+                    ui,
+                    "Made with OdinRS from this same device. Everything you tick is written in one go.",
+                ));
+            }
+        });
+        if open && let Some(folder) = rfd::FileDialog::new().pick_folder() {
+            self.open_backup(folder);
+        }
+        for group in Group::ALL {
+            let Some(restore) = &mut self.restore else {
+                return;
+            };
+            let help = match group {
+                Group::Start => "The usual fix when Android doesn't start.",
+                Group::System => "Android itself.",
+                Group::Other => "Modem, logo and settings. Only if one is broken.",
+                Group::Device => "Only for a real problem, such as a lost IMEI.",
+                Group::Bootloader => "Better repaired with official firmware.",
+            };
+            if group_ui(ui, group, help, &mut restore.parts) {
+                self.selection_changed();
+            }
+            let risk = match group {
+                Group::Device => Risk::DeviceData,
+                Group::Bootloader => Risk::Bootloader,
+                _ => continue,
+            };
+            if self.has_risk(risk) {
+                self.consent(ui, risk);
+                ui.add_space(8.0);
+            }
+        }
+        if self.has_risk(Risk::Wipe) {
+            self.consent(ui, Risk::Wipe);
+        }
+        if let Some(r) = self.restore.as_ref().filter(|r| !r.left_out.is_empty()) {
+            ui.label(weak(
+                ui,
+                format!("Can't be written over USB: {}.", r.left_out.join(", ")),
+            ));
+        }
+    }
+
     fn setup(&mut self, ui: &mut Ui) {
-        let before = self.mode;
-        tabs(
-            ui,
-            &mut self.mode,
-            &[
+        if self.mode != Mode::Restore {
+            let mut mode = self.mode;
+            let kinds = [
                 (Mode::Full, "Full firmware"),
                 (Mode::Single, "One partition"),
-            ],
-        );
-        if before != self.mode {
-            self.selection_changed();
+            ];
+            if choices(ui, &mut mode, &kinds) {
+                self.set_mode(mode);
+            }
+            ui.add_space(10.0);
         }
-        ui.add_space(14.0);
         if let Some(note) = &self.drop_note {
             notice(ui, note, None);
+            ui.add_space(10.0);
+        }
+        if let Some(u) = &self.unpacking {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.add(
+                    egui::Label::new(format!("Unpacking {}, {}%", u.name, u.percent)).truncate(),
+                );
+            });
             ui.add_space(10.0);
         }
         match self.mode {
@@ -547,32 +1004,33 @@ impl App {
                 for i in 0..SLOTS.len() {
                     self.slot(ui, i);
                 }
-                if self.slots.iter().all(Option::is_none) && self.tab.is_none() {
+                if self.slots.iter().all(Option::is_none) && self.unpacking.is_none() {
                     let accent = colors(ui).accent;
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
                         ui.label(weak(
                             ui,
-                            "Drop the files here, or choose each one. First time?",
+                            "Drop the zip or its files here, or choose each one. First time?",
                         ));
                         if ui
                             .link(RichText::new("Read the guide").size(13.0).color(accent))
                             .clicked()
                         {
-                            self.tab = Some(Tab::Guide);
+                            self.page = Page::Guide;
                         }
                     });
                 }
             }
             Mode::Single => self.single(ui),
+            Mode::Restore => self.restoring(ui),
         }
         let ctx = ui.ctx().clone();
         if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
             let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop"));
             let rect = ctx.content_rect();
             let p = ctx.layer_painter(layer);
-            p.rect_filled(rect, 0.0, BLUE.gamma_multiply(0.92));
+            p.rect_filled(rect, 0.0, colors(ui).fill.gamma_multiply(0.92));
             let font = FontId::new(20.0, bold());
             p.text(
                 rect.center(),
@@ -581,6 +1039,258 @@ impl App {
                 font,
                 Color32::WHITE,
             );
+        }
+    }
+
+    fn restart_row(&mut self, ui: &mut Ui) {
+        let devices = self.devices();
+        let problem = self.no_adb();
+        let mut chosen = None;
+        entry(ui, "Restart into", Line::Control, |ui| {
+            let why = if devices.count > 0 {
+                "From Download Mode the device can only restart into Android. Use Exit Download Mode above."
+            } else if devices.android != 1 {
+                "Connect one device while it's on."
+            } else if self.mode_switch().is_none() {
+                "Wait until the device is free."
+            } else {
+                ui.horizontal(|ui| {
+                    // All four fit in the smallest window.
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    ui.spacing_mut().button_padding.x = 9.0;
+                    for target in Target::ALL {
+                        let button = secondary_if(ui, target.name(), problem.is_none())
+                            .on_disabled_hover_text(problem.unwrap_or_default());
+                        if button.clicked() {
+                            chosen = Some(target);
+                        }
+                    }
+                });
+                if self.adb.is_none() {
+                    ui.label(problem.unwrap_or_default());
+                } else if problem.is_some() {
+                    ui.add_space(4.0);
+                    ui.label(strong("Turn on USB debugging to use these", 14.0));
+                    for (i, text) in [
+                        "On the device, open Settings, About, Software information. Tap Build number seven times.",
+                        "Go back to Settings, open Developer options and turn on USB debugging.",
+                        "Keep the cable connected, and allow this computer when the device asks.",
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        step(ui, i + 1, text);
+                    }
+                } else {
+                    ui.label(weak(ui, "Few Samsung devices have Fastboot."));
+                }
+                return;
+            };
+            ui.add_space(3.0);
+            ui.label(weak(ui, why));
+        });
+        if let Some(target) = chosen {
+            self.restart_into(&ui.ctx().clone(), target);
+        }
+    }
+
+    fn backup_page(&mut self, ui: &mut Ui) {
+        let c = colors(ui);
+        match &mut self.backup {
+            BackupState::Idle => {
+                ui.heading("Copy the device's partitions");
+                ui.add_space(4.0);
+                ui.label("Saves them to this computer or a network drive. You choose which ones, and nothing on the device changes.");
+                ui.label(weak(
+                    ui,
+                    "Photos, apps and other personal files aren't included.",
+                ));
+                ui.add_space(14.0);
+                ui.label(strong("Before you start", 14.0));
+                ui.add_space(4.0);
+                let mut steps = vec![
+                    "Turn the device on normally, not in Download Mode.",
+                    "Turn on USB debugging in Settings, Developer options, and connect the cable.",
+                    "The device must be rooted, for example with Magisk. It may ask you to allow Shell.",
+                ];
+                if self.adb.is_none() {
+                    steps.push(
+                        "Install adb, from Android's platform-tools, then open OdinRS again.",
+                    );
+                }
+                for (i, text) in steps.into_iter().enumerate() {
+                    step(ui, i + 1, text);
+                }
+            }
+            BackupState::Listing(_) => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(strong("Asking for root...", 14.0));
+                });
+                ui.label(weak(ui, "Look at the device's screen and allow Shell."));
+            }
+            BackupState::Choosing(parts) => {
+                ui.horizontal(|ui| {
+                    ui.heading("What to back up");
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        for (text, value) in [("Select none", false), ("Select all", true)] {
+                            let text = RichText::new(text).size(13.0).color(c.accent);
+                            if ui.link(text).clicked() {
+                                parts.iter_mut().for_each(|p| p.on = value);
+                            }
+                        }
+                    });
+                });
+                ui.add_space(6.0);
+                for group in Group::ALL {
+                    let help = match group {
+                        Group::Start => "Needed to start Android.",
+                        Group::System => "Large. Include it if you run a custom system.",
+                        Group::Other => "Modem, logo and settings.",
+                        Group::Device => "IMEI and keys. No firmware has these.",
+                        Group::Bootloader => "Start-up code.",
+                    };
+                    group_ui(ui, group, help, parts);
+                }
+            }
+            BackupState::Running(_, progress) => {
+                let (name, done, total) = match progress {
+                    Some(p) => (p.partition.as_str(), p.done, p.total.max(1)),
+                    None => ("", 0, 1),
+                };
+                ui.heading(if name.is_empty() {
+                    "Starting...".into()
+                } else {
+                    format!("Copying {name}")
+                });
+                ui.add_space(4.0);
+                if !name.is_empty() {
+                    ui.label(format!("{} of {}", size(done), size(total)));
+                }
+                ui.label(weak(ui, "Each copy is compared with the device before the next one starts, so large partitions pause at the end."));
+            }
+            BackupState::Saved(folder, count) => {
+                ui.horizontal(|ui| {
+                    icon_label(ui, Icon::Check, c.good, 16.0);
+                    ui.heading(format!("{} saved and verified", partitions(*count)));
+                });
+                ui.add_space(4.0);
+                ui.label(folder.display().to_string());
+                ui.label(weak(
+                    ui,
+                    "Keep it private: it can hold your IMEI. To write it back, open Restore.",
+                ));
+            }
+            BackupState::Failed(why) => {
+                ui.heading("The backup didn't finish");
+                ui.add_space(4.0);
+                ui.label(RichText::new(why.as_str()).color(c.bad));
+            }
+        }
+    }
+
+    fn backup_actions(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        let fill = colors(ui).fill;
+        let devices = self.devices();
+        let ready = self.no_adb().is_none()
+            && devices.android == 1
+            && devices.count == 0
+            && self.restarting.is_none();
+        let mut next = None;
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.set_min_height(30.0);
+            let hint = match &self.backup {
+                BackupState::Idle | BackupState::Failed(_) => {
+                    let again = matches!(self.backup, BackupState::Failed(_));
+                    let name = if again {
+                        "Try again"
+                    } else {
+                        "Choose what to copy"
+                    };
+                    if primary(ui, name, fill, ready).clicked() {
+                        self.list_partitions(&ctx);
+                    }
+                    if ready {
+                        "Nothing is copied yet.".into()
+                    } else if devices.count > 0 {
+                        "Exit Download Mode first.".into()
+                    } else if self.adb.is_none() {
+                        "adb isn't installed.".into()
+                    } else if devices.android == 1 {
+                        "Turn on USB debugging first.".into()
+                    } else {
+                        "Connect a device that is on.".into()
+                    }
+                }
+                BackupState::Listing(_) => {
+                    if secondary(ui, "Stop").clicked() {
+                        next = Some(BackupState::Idle);
+                    }
+                    String::new()
+                }
+                BackupState::Running(..) => match self.asking {
+                    None => {
+                        if secondary(ui, "Stop").clicked() {
+                            self.asking = Some(Ask::Stop);
+                        }
+                        String::new()
+                    }
+                    Some(ask) => {
+                        if primary(ui, "Keep copying", fill, true).clicked() {
+                            self.asking = None;
+                        }
+                        let (question, answer) = match ask {
+                            Ask::Stop => ("Stop the backup?", "Stop it"),
+                            Ask::Close => ("Stop the backup and close?", "Stop and close"),
+                        };
+                        if secondary(ui, answer).clicked() {
+                            next = Some(BackupState::Idle);
+                            self.asking = None;
+                            if ask == Ask::Close {
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            }
+                        }
+                        format!("{question} Finished partitions are kept.")
+                    }
+                },
+                BackupState::Choosing(parts) => {
+                    let on = || parts.iter().filter(|p| p.on);
+                    let (count, bytes) = (on().count(), on().map(|p| p.bytes).sum());
+                    let go = primary(ui, "Choose where to save", fill, count > 0).clicked();
+                    if secondary(ui, "Cancel").clicked() {
+                        next = Some(BackupState::Idle);
+                    }
+                    let hint = if count == 0 {
+                        "Tick at least one partition.".into()
+                    } else {
+                        format!("{}, {}", partitions(count), size(bytes))
+                    };
+                    if go && let Some(into) = rfd::FileDialog::new().pick_folder() {
+                        self.back_up(&ctx, into);
+                    }
+                    hint
+                }
+                BackupState::Saved(folder, _) => {
+                    if primary(ui, "Done", fill, true).clicked() {
+                        next = Some(BackupState::Idle);
+                    }
+                    if secondary(ui, "Show folder").clicked() {
+                        let _ = show_folder(folder);
+                    }
+                    String::new()
+                }
+            };
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                if self.asking.is_some() {
+                    ui.label(hint);
+                } else {
+                    ui.label(weak(ui, hint));
+                }
+            });
+        });
+        if let Some(state) = next {
+            self.backup = state;
         }
     }
 
@@ -649,8 +1359,8 @@ impl App {
                 if secondary(ui, "Move to One partition").clicked()
                     && let Some(p) = self.slots[index].take()
                 {
-                    self.mode = Mode::Single;
-                    self.choose_single(&ui.ctx().clone(), p.path);
+                    self.set_mode(Mode::Single);
+                    self.choose_single(&ui.ctx().clone(), p.input);
                 }
             });
         }
@@ -747,17 +1457,21 @@ impl App {
 
     fn actions(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
+        let fill = colors(ui).fill;
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.set_min_height(30.0);
             match &self.stage {
                 Stage::Setup => {
                     let blocker = self.blocker();
-                    if primary(ui, "Start", BLUE, blocker.is_none()).clicked() {
+                    if primary(ui, "Start", fill, blocker.is_none()).clicked() {
                         self.start(&ctx);
                     }
-                    if (self.slots.iter().any(Option::is_some) || self.single.is_some())
-                        && secondary(ui, "Reset").clicked()
-                    {
+                    let filled = match self.mode {
+                        Mode::Full => self.slots.iter().any(Option::is_some),
+                        Mode::Single => self.single.is_some(),
+                        Mode::Restore => self.restore.is_some(),
+                    };
+                    if (filled || self.unpacking.is_some()) && secondary(ui, "Reset").clicked() {
                         self.reset();
                     }
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
@@ -776,7 +1490,7 @@ impl App {
                 Stage::Working(_) => {}
                 Stage::Review { rows, .. } => {
                     let text = format!("Write {}", partitions(rows.len()));
-                    let color = if self.risks().is_empty() { BLUE } else { RED };
+                    let color = if self.risks().is_empty() { fill } else { RED };
                     // It appears where Start was: don't let a double click through.
                     let now = ui.input(|i| i.time);
                     let ready = now - *self.review_since.get_or_insert(now) > 0.6;
@@ -795,18 +1509,83 @@ impl App {
                     });
                 }
                 Stage::Pass { .. } => {
-                    if primary(ui, "Done", BLUE, true).clicked() {
+                    if primary(ui, "Done", fill, true).clicked() {
                         self.reset();
                     }
                 }
                 Stage::Stopped { .. } | Stage::Broken { .. } => {
-                    if primary(ui, "Back to files", BLUE, true).clicked() {
+                    if primary(ui, "Back to files", fill, true).clicked() {
                         self.stage = Stage::Setup;
                     }
                 }
             }
         });
     }
+}
+
+/// One line per group, like the slots. Its partitions fold out below.
+fn group_ui(ui: &mut Ui, group: Group, help: &str, parts: &mut [Choice]) -> bool {
+    let inside = |p: &&mut Choice| Group::of(&p.name) == group;
+    let mut mine: Vec<&mut Choice> = parts.iter_mut().filter(inside).collect();
+    if mine.is_empty() {
+        return false;
+    }
+    let c = colors(ui);
+    let on = mine.iter().filter(|p| p.on).count();
+    let mut all = on == mine.len();
+    let mut changed = false;
+    let total = size(mine.iter().map(|p| p.bytes).sum());
+    let count = if on == 0 || all {
+        format!("{}, {total}", partitions(mine.len()))
+    } else {
+        format!("{on} of {}, {total}", partitions(mine.len()))
+    };
+    let id = ui.make_persistent_id(("group", group.name()));
+    let mut open = ui.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
+    let row = ui.horizontal(|ui| {
+        ui.set_min_height(38.0);
+        let some = on > 0 && !all;
+        let tick = egui::Checkbox::new(&mut all, strong(group.name(), 14.0)).indeterminate(some);
+        if ui.add(tick).changed() {
+            mine.iter_mut().for_each(|p| p.on = all);
+            changed = true;
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let name = if open { "Hide" } else { "Show" };
+            let link = ui.link(RichText::new(name).size(13.0).color(c.accent));
+            let spoken = format!("{name} {}", group.name());
+            link.widget_info(|| WidgetInfo::labeled(egui::accesskit::Role::Button, true, &spoken));
+            if link.clicked() {
+                open = !open;
+                ui.data_mut(|d| d.insert_temp(id, open));
+            }
+            ui.label(weak(ui, count));
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.add(egui::Label::new(weak(ui, help)).truncate());
+            });
+        });
+    });
+    if open {
+        ui.indent(id, |ui| {
+            ui.spacing_mut().interact_size.y = 20.0;
+            ui.spacing_mut().item_spacing.y = 2.0;
+            for p in &mut mine {
+                ui.horizontal(|ui| {
+                    changed |= ui.checkbox(&mut p.on, &p.name).changed();
+                    ui.label(weak(ui, size(p.bytes)));
+                });
+            }
+        });
+        ui.add_space(6.0);
+    }
+    let y = if open {
+        ui.min_rect().bottom()
+    } else {
+        row.response.rect.bottom()
+    };
+    ui.painter()
+        .hline(ui.max_rect().x_range(), y, Stroke::new(1.0, c.line));
+    changed
 }
 
 enum Action {
@@ -817,7 +1596,10 @@ enum Action {
 
 fn browse() -> Action {
     rfd::FileDialog::new()
-        .add_filter("Firmware", &["md5", "tar", "img", "bin", "lz4", "mbn"])
+        .add_filter(
+            "Firmware",
+            &["zip", "md5", "tar", "img", "bin", "lz4", "mbn"],
+        )
         .pick_file()
         .map_or(Action::None, Action::Pick)
 }
@@ -1014,6 +1796,26 @@ fn rows_ui(ui: &mut Ui, rows: &[Row], current: Option<usize>, part: f32) {
     }
 }
 
+/// In a large window the content keeps a readable width, in the middle.
+fn column(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+    const WIDEST: f32 = 900.0;
+    let side = ((ui.available_width() - WIDEST) / 2.0).floor();
+    if side <= 0.0 {
+        content(ui);
+        return;
+    }
+    let gaps = ui.spacing().item_spacing;
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.add_space(side);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing = gaps;
+            ui.set_width(WIDEST);
+            content(ui);
+        });
+    });
+}
+
 fn step(ui: &mut Ui, n: usize, text: &str) {
     let c = colors(ui);
     ui.horizontal_top(|ui| {
@@ -1030,20 +1832,88 @@ fn step(ui: &mut Ui, n: usize, text: &str) {
     ui.add_space(4.0);
 }
 
-fn guide(ui: &mut Ui) {
-    egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-        ui.label(strong("Get the firmware", 14.0));
-        ui.label("Download it for your exact model and unzip it. You'll get files starting with BL, AP, CP and CSC.");
-        ui.add_space(14.0);
-        ui.label(strong("Enter Download Mode", 14.0));
-        ui.label("Turn the device off. Hold both volume buttons while you plug in the USB cable, then press Volume Up.");
-        ui.label(weak(ui, "Press it briefly. On the warning screen, holding Volume Up can unlock the bootloader, which erases the device. Buttons differ on some models."));
-        ui.add_space(14.0);
-        ui.label(strong("Add files and press Start", 14.0));
-        ui.label("Drop the files anywhere in this window. You'll see exactly what will be written before anything happens.");
-        ui.label(weak(ui, "There are two CSC files. HOME_CSC keeps your data. CSC erases it."));
-        ui.add_space(14.0);
-        ui.label(strong("Stuck in Download Mode?", 14.0));
-        ui.label("Hold Volume Down and Power for about 10 seconds.");
+/// Whether an entry starts with text or with a 30 high control: each has its own
+/// way of lining up with the name.
+#[derive(PartialEq)]
+enum Line {
+    Text,
+    Control,
+}
+
+/// A name on the left and what belongs to it on the right, like the slots.
+fn entry(ui: &mut Ui, name: &str, first_line: Line, content: impl FnOnce(&mut Ui)) {
+    let line = Stroke::new(1.0, colors(ui).line);
+    let shown = ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let (rect, _) = ui.allocate_exact_size(vec2(150.0, 30.0), Sense::hover());
+        let mut left = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(rect)
+                .layout(Layout::left_to_right(Align::Center)),
+        );
+        left.label(strong(name, 14.0));
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
+            if first_line == Line::Text {
+                ui.add_space(3.0);
+            }
+            ui.set_max_width(ui.available_width().min(470.0));
+            content(ui);
+        });
     });
+    let rect = shown.response.rect;
+    let y = rect.bottom() + 11.0;
+    ui.painter().hline(ui.max_rect().x_range(), y, line);
+    ui.add_space(13.0);
+}
+
+fn show_folder(dir: &std::path::Path) -> std::io::Result<()> {
+    let program = if cfg!(windows) {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(program)
+        .arg(dir)
+        .spawn()
+        .map(drop)
+}
+
+fn guide(ui: &mut Ui) {
+    for (name, text, more) in [
+        (
+            "Get the firmware",
+            "Download it for your exact model. Add the zip as it is, or the BL, AP, CP and CSC files from inside.",
+            "",
+        ),
+        (
+            "Download Mode",
+            "Turn the device off. Hold both volume buttons while you plug in the USB cable, then press Volume Up.",
+            "If it's on with USB debugging, connect it and OdinRS can restart it for you. With the buttons: press Volume Up briefly. On the warning screen, holding Volume Up can unlock the bootloader, which erases the device. Buttons differ on some models.",
+        ),
+        (
+            "Add and start",
+            "Drop the files anywhere in this window and press Start. You'll see exactly what will be written before anything happens.",
+            "There are two CSC files. HOME_CSC keeps your data. CSC erases it.",
+        ),
+        (
+            "Back up first",
+            "With the device on, Back up copies its partitions to this computer. You choose which. This needs root. Restore writes them back in one go.",
+            "It doesn't include photos, apps or other personal files.",
+        ),
+        (
+            "Stuck?",
+            "To leave Download Mode, press Exit Download Mode. If the device doesn't answer, hold Volume Down and Power for about 10 seconds.",
+            "",
+        ),
+    ] {
+        entry(ui, name, Line::Text, |ui| {
+            ui.label(text);
+            if !more.is_empty() {
+                ui.label(weak(ui, more));
+            }
+        });
+    }
 }

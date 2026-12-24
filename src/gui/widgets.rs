@@ -14,6 +14,73 @@ pub const RED: Color32 = Color32::from_rgb(0xb4, 0x2c, 0x23);
 pub const AMBER: Color32 = Color32::from_rgb(0x85, 0x56, 0x00);
 pub const SLATE: Color32 = Color32::from_rgb(0x3d, 0x49, 0x5e);
 
+/// The colour of everything that can be pressed. Green, red and amber are not on
+/// offer: they mean PASS, FAIL and risk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Accent {
+    #[default]
+    Blue,
+    Cyan,
+    Violet,
+    Pink,
+    Graphite,
+}
+
+impl Accent {
+    pub const ALL: [Self; 5] = [
+        Self::Blue,
+        Self::Cyan,
+        Self::Violet,
+        Self::Pink,
+        Self::Graphite,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Blue => "Blue",
+            Self::Cyan => "Cyan",
+            Self::Violet => "Violet",
+            Self::Pink => "Pink",
+            Self::Graphite => "Graphite",
+        }
+    }
+
+    /// Behind white text, in both themes.
+    pub fn fill(self) -> Color32 {
+        match self {
+            Self::Blue => BLUE,
+            Self::Cyan => Color32::from_rgb(0x0b, 0x6a, 0x86),
+            Self::Violet => Color32::from_rgb(0x6b, 0x40, 0xcf),
+            Self::Pink => Color32::from_rgb(0xa8, 0x2f, 0x78),
+            Self::Graphite => Color32::from_rgb(0x4b, 0x52, 0x60),
+        }
+    }
+
+    /// As text on the dark ground.
+    fn light(self) -> Color32 {
+        match self {
+            Self::Blue => Color32::from_rgb(0x8d, 0xb4, 0xff),
+            Self::Cyan => Color32::from_rgb(0x6c, 0xcb, 0xe4),
+            Self::Violet => Color32::from_rgb(0xbd, 0xa6, 0xff),
+            Self::Pink => Color32::from_rgb(0xf2, 0x9b, 0xcf),
+            Self::Graphite => Color32::from_rgb(0xc6, 0xcb, 0xd5),
+        }
+    }
+}
+
+fn accent_id() -> egui::Id {
+    egui::Id::unique("accent")
+}
+
+pub fn accent(ctx: &egui::Context) -> Accent {
+    ctx.data(|d| d.get_temp(accent_id())).unwrap_or_default()
+}
+
+pub fn set_accent(ctx: &egui::Context, accent: Accent) {
+    ctx.data_mut(|d| d.insert_temp(accent_id(), accent));
+    apply_colors(ctx, accent);
+}
+
 pub struct Palette {
     pub ground: Color32,
     pub side: Color32,
@@ -26,11 +93,13 @@ pub struct Palette {
     pub warn: Color32,
     pub warn_ground: Color32,
     pub accent: Color32,
+    /// The accent behind white text.
+    pub fill: Color32,
     /// Outline of tick boxes and text fields.
     pub edge: Color32,
 }
 
-pub fn palette(dark: bool) -> Palette {
+pub fn palette(dark: bool, accent: Accent) -> Palette {
     let c = |v: u32| Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
     if dark {
         Palette {
@@ -44,7 +113,8 @@ pub fn palette(dark: bool) -> Palette {
             bad: c(0xff9087),
             warn: c(0xf2bd5a),
             warn_ground: c(0x2a2517),
-            accent: c(0x8db4ff),
+            accent: accent.light(),
+            fill: accent.fill(),
             edge: c(0x737985),
         }
     } else {
@@ -59,18 +129,26 @@ pub fn palette(dark: bool) -> Palette {
             bad: c(0xb42c23),
             warn: c(0x7a4e00),
             warn_ground: c(0xfdf6e6),
-            accent: c(0x1d5bd8),
+            accent: accent.fill(),
+            fill: accent.fill(),
             edge: c(0x8b919d),
         }
     }
 }
 
 pub fn colors(ui: &Ui) -> Palette {
-    palette(ui.visuals().dark_mode)
+    palette(ui.visuals().dark_mode, accent(ui.ctx()))
 }
 
 pub fn bold() -> FontFamily {
     FontFamily::Name("bold".into())
+}
+
+/// Behind selected text, which is drawn in the accent.
+fn highlight(p: &Palette) -> Color32 {
+    let dark = p.ground.r() < 128;
+    p.ground
+        .lerp_to_gamma(p.accent, if dark { 0.27 } else { 0.12 })
 }
 
 pub fn install_style(ctx: &egui::Context) {
@@ -104,9 +182,14 @@ pub fn install_style(ctx: &egui::Context) {
         .families
         .insert(FontFamily::Proportional, with("regular"));
     ctx.set_fonts(fonts);
+    // Text on a page is there to read. The log and text fields can be selected.
+    ctx.all_styles_mut(|s| s.interaction.selectable_labels = false);
+    set_accent(ctx, Accent::default());
+}
 
+fn apply_colors(ctx: &egui::Context, accent: Accent) {
     for theme in [egui::Theme::Light, egui::Theme::Dark] {
-        let p = palette(theme == egui::Theme::Dark);
+        let p = palette(theme == egui::Theme::Dark, accent);
         ctx.style_mut_of(theme, |s| {
             s.text_styles = [
                 (TextStyle::Heading, FontId::new(16.0, bold())),
@@ -128,8 +211,11 @@ pub fn install_style(ctx: &egui::Context) {
             v.window_fill = p.ground;
             v.extreme_bg_color = p.field;
             v.hyperlink_color = p.accent;
-            v.selection.bg_fill = BLUE;
+            v.selection.bg_fill = highlight(&p);
             v.selection.stroke = Stroke::new(2.0, p.accent);
+            v.popup_shadow = egui::Shadow::NONE;
+            v.window_shadow = egui::Shadow::NONE;
+            v.window_stroke = Stroke::new(1.0, p.line);
             v.disabled_alpha = 0.55;
             v.indent_has_left_vline = false;
             let r = CornerRadius::same(5);
@@ -214,24 +300,20 @@ pub fn primary(ui: &mut Ui, text: &str, fill: Color32, enabled: bool) -> Respons
 }
 
 pub fn secondary(ui: &mut Ui, text: &str) -> Response {
-    let c = colors(ui);
-    let button = egui::Button::new(text).min_size(vec2(0.0, 30.0));
-    painted(ui, button, true, c.ground, c.side, Stroke::new(1.0, c.line))
+    secondary_if(ui, text, true)
 }
 
-/// Plain text that acts as a button. The chosen one is dark, the rest are quiet.
-pub fn quiet(ui: &mut Ui, text: &str, on: bool) -> Response {
+pub fn secondary_if(ui: &mut Ui, text: &str, enabled: bool) -> Response {
     let c = colors(ui);
-    let text = if on {
-        strong(text, 14.0)
-    } else {
-        RichText::new(text).color(c.weak)
-    };
-    let button = egui::Button::new(text)
-        .selected(on)
-        .min_size(vec2(0.0, 28.0));
-    let clear = Color32::TRANSPARENT;
-    painted(ui, button, true, clear, c.side, Stroke::NONE)
+    let button = egui::Button::new(text).min_size(vec2(0.0, 30.0));
+    painted(
+        ui,
+        button,
+        enabled,
+        c.ground,
+        c.side,
+        Stroke::new(1.0, c.line),
+    )
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -320,23 +402,126 @@ pub fn icon_button(ui: &mut Ui, kind: Icon, name: &str) -> Response {
     response.on_hover_text(name)
 }
 
-/// A choice between views, marked by a line under the chosen one.
-pub fn tabs<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T, &str)]) {
-    let accent = colors(ui).accent;
+/// One page of the app, marked by a line under the open one.
+pub fn tab(ui: &mut Ui, name: &str, on: bool, enabled: bool) -> Response {
+    let c = colors(ui);
+    // No fill under the pointer: without side margins it would hug the text.
+    // The words brighten and the line previews the choice.
+    let response = ui
+        .add_enabled_ui(enabled, |ui| {
+            ui.spacing_mut().button_padding.x = 0.0;
+            let v = ui.visuals_mut();
+            v.override_text_color = None;
+            v.widgets.inactive.fg_stroke.color = if on { c.text } else { c.weak };
+            v.widgets.hovered.fg_stroke.color = c.text;
+            v.widgets.active.fg_stroke.color = c.text;
+            let font = if on { bold() } else { FontFamily::Proportional };
+            let text = RichText::new(name).font(FontId::new(14.0, font));
+            let button = egui::Button::new(text)
+                .selected(on)
+                .min_size(vec2(0.0, 34.0));
+            let clear = Color32::TRANSPARENT;
+            painted(ui, button, true, clear, clear, Stroke::NONE)
+        })
+        .inner;
+    if on || (enabled && response.hovered()) {
+        let r = response.rect;
+        let line = Stroke::new(2.0, if on { c.accent } else { c.edge });
+        ui.painter().hline(r.x_range(), r.bottom() - 1.0, line);
+    }
+    response
+}
+
+/// One of a few choices side by side, with the chosen one outlined and bold.
+pub fn choices<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T, &str)]) -> bool {
+    let c = colors(ui);
+    let mut changed = false;
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 18.0;
-        ui.spacing_mut().button_padding.x = 0.0;
+        ui.spacing_mut().item_spacing.x = 6.0;
         for (option, name) in options {
             let on = *value == *option;
-            let response = quiet(ui, name, on);
-            if on {
-                let r = response.rect;
-                let line = Stroke::new(2.0, accent);
-                ui.painter().hline(r.x_range(), r.bottom() + 1.0, line);
-            }
-            if response.clicked() {
+            let text = if on {
+                strong(*name, 14.0)
+            } else {
+                RichText::new(*name).color(c.weak)
+            };
+            let button = egui::Button::new(text)
+                .selected(on)
+                .min_size(vec2(0.0, 30.0));
+            let (fill, line) = if on {
+                (c.side, Stroke::new(1.5, c.accent))
+            } else {
+                (c.ground, Stroke::new(1.0, c.line))
+            };
+            if painted(ui, button, true, fill, c.side, line).clicked() && !on {
                 *value = *option;
+                changed = true;
             }
         }
     });
+    changed
+}
+
+/// Accent colours. The chosen one has a tick and its name beside the row.
+pub fn swatches(ui: &mut Ui, value: &mut Accent) -> bool {
+    let c = colors(ui);
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        for option in Accent::ALL {
+            let on = *value == option;
+            let (rect, response) = ui.allocate_exact_size(vec2(22.0, 30.0), Sense::click());
+            response.widget_info(|| {
+                WidgetInfo::selected(egui::accesskit::Role::RadioButton, true, on, option.name())
+            });
+            let dot = Rect::from_center_size(rect.center(), Vec2::splat(22.0));
+            ui.painter().rect_filled(dot, 6.0, option.fill());
+            if on {
+                icon(ui, dot.shrink(4.0), Icon::Check, Color32::WHITE);
+            }
+            if response.has_focus() {
+                let ring = Stroke::new(2.0, c.accent);
+                ui.painter()
+                    .rect_stroke(dot.expand(2.0), 8.0, ring, egui::StrokeKind::Outside);
+            }
+            if response.on_hover_text(option.name()).clicked() && !on {
+                *value = option;
+                changed = true;
+            }
+        }
+        ui.label(weak(ui, value.name()));
+    });
+    changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selected_text_can_be_read() {
+        let light = |c: Color32| {
+            let l = |v: u8| {
+                let v = f32::from(v) / 255.0;
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * l(c.r()) + 0.7152 * l(c.g()) + 0.0722 * l(c.b())
+        };
+        for dark in [false, true] {
+            for accent in Accent::ALL {
+                let p = palette(dark, accent);
+                let (a, b) = (light(p.accent), light(highlight(&p)));
+                let contrast = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+                assert!(
+                    contrast >= 4.5,
+                    "{}, dark {dark}: {contrast}",
+                    accent.name()
+                );
+            }
+        }
+    }
 }

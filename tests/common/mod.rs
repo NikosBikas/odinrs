@@ -27,6 +27,26 @@ pub fn pit(parts: &[Part]) -> Vec<u8> {
     d
 }
 
+/// An answer in the format documented for real devices.
+pub const T220: &str = "@#MODEL=SM-T220;UN=CSECRETSERIAL;CAPA=32;VENDOR=SAMSUNG;FWVER=0800;PRODUCT=GX6BMB;SALES=EUX;VER=T220XXU8EXH2;DID=1;TMU_TEMP=30;@#";
+
+/// A zip of (name, content, compressed).
+pub fn zip(path: &std::path::Path, files: &[(&str, Vec<u8>, bool)]) {
+    use std::io::Write;
+    let mut z = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+    for (name, data, compressed) in files {
+        let method = if *compressed {
+            zip::CompressionMethod::Deflated
+        } else {
+            zip::CompressionMethod::Stored
+        };
+        let options = zip::write::SimpleFileOptions::default().compression_method(method);
+        z.start_file(*name, options).unwrap();
+        z.write_all(data).unwrap();
+    }
+    z.finish().unwrap();
+}
+
 #[derive(PartialEq, Debug, Clone, Copy)]
 enum Expect {
     Hello,
@@ -46,6 +66,11 @@ pub struct Sim {
     pub rebooted: bool,
     pub fail_writes: bool,
     pub failed: bool,
+    /// The answer to DVIF. None: stays silent.
+    pub info: Option<&'static str>,
+    /// As reported for the SM-A075F: no handshake after answering DVIF.
+    pub locks_after_info: bool,
+    pub asked: bool,
     expect: Expect,
     part_size: usize,
     in_file: bool,
@@ -68,6 +93,9 @@ impl Sim {
             rebooted: false,
             fail_writes: false,
             failed: false,
+            info: None,
+            locks_after_info: false,
+            asked: false,
             expect: Expect::Hello,
             part_size: 128 << 10,
             in_file: false,
@@ -104,6 +132,11 @@ impl Sim {
             self.expect
         );
         match self.expect {
+            Expect::Hello if m == b"DVIF" => {
+                self.asked = true;
+                self.out.extend(self.info.unwrap_or("").bytes());
+            }
+            Expect::Hello if self.asked && self.locks_after_info => {}
             Expect::Hello => {
                 assert_eq!(m, b"ODIN");
                 self.out.extend(b"LOKE");

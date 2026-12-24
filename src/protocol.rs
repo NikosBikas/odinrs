@@ -1,14 +1,15 @@
 //! The Download Mode protocol. Packet layouts and sequencing follow Heimdall
-//! (MIT, see NOTICE), cross-checked against how Thor behaves.
+//! (MIT, see NOTICE).
 //!
-//! Sizes are 64-bit throughout. Heimdall keeps them in 32 bits, so an image over
-//! 4 GiB (often `super.img`) is silently cut short and still reported as written.
+//! Sizes are 64-bit throughout. In 32 bits an image over 4 GiB (often `super.img`)
+//! would be cut short and still be reported as written.
 
 use std::io::Read;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 
+use crate::device::DeviceInfo;
 use crate::pit::{Entry, Pit};
 use crate::transport::Transport;
 
@@ -23,7 +24,51 @@ const TRANSFER: u32 = 0x66;
 const END: u32 = 0x67;
 const FILE_PART: u32 = 0x00;
 
-fn handshake(link: &mut dyn Transport) -> Result<()> {
+/// Told about each step as it happens.
+pub type Log<'a> = &'a dyn Fn(String);
+
+fn no_log(_: String) {}
+
+fn mib(bytes: u64) -> String {
+    format!("{:.1} MiB", bytes as f64 / 1_048_576.0)
+}
+
+/// Ask what the device is, before the handshake.
+///
+/// On at least one model (SM-A075F, by its author's account) the device then
+/// refuses the handshake until Download Mode is entered again, while other tools
+/// flash straight after asking. So this is only done when the person wants it.
+pub fn ask_device(link: &mut dyn Transport, log: Log) -> Result<DeviceInfo> {
+    log("Asking the device what it is".into());
+    link.write(b"DVIF", TIMEOUT)?;
+    let mut answer = Vec::new();
+    for nudge in [false, true] {
+        if nudge {
+            // Some devices wait for an empty packet before they answer.
+            link.send_empty();
+        }
+        // The answer can arrive in pieces, with no length up front.
+        let mut wait = Duration::from_millis(1500);
+        while answer.len() < 4096
+            && let Ok(more) = link.read(1, 512, wait)
+        {
+            answer.extend(more);
+            wait = Duration::from_millis(200);
+        }
+        if !answer.is_empty() {
+            break;
+        }
+    }
+    let info = DeviceInfo::parse(&answer).context(
+        "the device didn't say what it is. Enter Download Mode again and continue without asking it",
+    )?;
+    for (name, value) in info.fields() {
+        log(format!("{name}: {value}"));
+    }
+    Ok(info)
+}
+
+fn handshake(link: &mut dyn Transport, log: Log) -> Result<()> {
     let once = |link: &mut dyn Transport, timeout| -> Result<()> {
         link.write(b"ODIN", timeout)?;
         let hello = link.read(4, 4, timeout)?;
@@ -37,9 +82,11 @@ fn handshake(link: &mut dyn Transport) -> Result<()> {
     let mut result = Err(anyhow::anyhow!("the connection couldn't be prepared"));
     let mut can_retry = link.rearm(0);
     if !can_retry {
+        log("Handshake".into());
         result = once(link, TIMEOUT);
     }
     while can_retry {
+        log(format!("Handshake, attempt {}", attempt + 1));
         result = once(link, Duration::from_secs(2));
         if result.is_ok() {
             if attempt > 0 {
@@ -59,6 +106,7 @@ fn handshake(link: &mut dyn Transport) -> Result<()> {
 
 pub struct Session<'a> {
     link: &'a mut dyn Transport,
+    log: Log<'a>,
     part_size: usize,
     parts_per_sequence: usize,
     write_timeout: Duration,
@@ -66,10 +114,15 @@ pub struct Session<'a> {
 
 impl<'a> Session<'a> {
     pub fn begin(link: &'a mut dyn Transport) -> Result<Self> {
-        handshake(link)?;
+        Self::begin_logged(link, &no_log)
+    }
+
+    pub fn begin_logged(link: &'a mut dyn Transport, log: Log<'a>) -> Result<Self> {
+        handshake(link, log)?;
 
         let mut s = Self {
             link,
+            log,
             part_size: 128 << 10,
             parts_per_sequence: 240,
             write_timeout: Duration::from_secs(30),
@@ -88,6 +141,10 @@ impl<'a> Session<'a> {
             s.parts_per_sequence = 30;
             s.write_timeout = Duration::from_secs(120);
         }
+        log(format!(
+            "Connected: protocol {version}, sending {} KiB at a time",
+            s.part_size >> 10
+        ));
         Ok(s)
     }
 
@@ -138,8 +195,17 @@ impl<'a> Session<'a> {
         data.truncate(size); // the last part may be padded
         self.link.recv_empty();
         self.command(PIT, &[3], TIMEOUT)?;
-        Pit::parse(&data)?;
+        let pit = Pit::parse(&data)?;
+        (self.log)(format!(
+            "Partition table read: {} entries, {size} bytes",
+            pit.entries.len()
+        ));
         Ok(data)
+    }
+
+    /// Leaves Download Mode without writing anything.
+    pub fn leave(link: &'a mut dyn Transport, log: Log<'a>) -> Result<()> {
+        Self::begin_logged(link, log)?.end(true)
     }
 
     /// Announce the size of everything that will be flashed.
@@ -147,6 +213,7 @@ impl<'a> Session<'a> {
         // Older bootloaders read only the low half; the rest of the packet is zero anyway.
         let code = self.command(SESSION, &[2, total as u32, (total >> 32) as u32], TIMEOUT)?;
         ensure!(code == 0, "the device refused the total size (code {code})");
+        (self.log)(format!("Announced {} in total", mib(total)));
         Ok(())
     }
 
@@ -159,6 +226,9 @@ impl<'a> Session<'a> {
         progress: &mut dyn FnMut(u64),
     ) -> Result<()> {
         ensure!(size > 0, "nothing to write");
+        let name = &entry.partition;
+        (self.log)(format!("Writing {name}, {}", mib(size)));
+        let start = Instant::now();
         self.command(TRANSFER, &[0], TIMEOUT)?;
         let sequence = (self.part_size * self.parts_per_sequence) as u64;
         let mut sent = 0u64;
@@ -204,14 +274,25 @@ impl<'a> Session<'a> {
             self.link.send_empty();
             // The device writes to storage here, which can take a while.
             self.reply(TRANSFER, self.write_timeout)
-                .with_context(|| format!("writing {} failed", entry.partition))?;
+                .with_context(|| format!("writing {name} failed"))?;
+            let speed = sent as f64 / 1_048_576.0 / start.elapsed().as_secs_f64().max(0.001);
+            (self.log)(if last == 1 {
+                format!(
+                    "{name} written in {:.1} s, {speed:.0} MiB/s",
+                    start.elapsed().as_secs_f64()
+                )
+            } else {
+                format!("{name}: {} of {}, {speed:.0} MiB/s", mib(sent), mib(size))
+            });
         }
         Ok(())
     }
 
     pub fn end(mut self, reboot: bool) -> Result<()> {
         self.command(END, &[0], TIMEOUT)?;
+        (self.log)("Session closed".into());
         if reboot {
+            (self.log)("Restarting the device".into());
             self.send(END, &[1])?;
             // The device may restart before its answer gets out.
             let _ = self.reply(END, Duration::from_secs(3));
