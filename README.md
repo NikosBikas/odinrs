@@ -1,6 +1,35 @@
-# OdinRS
+<p align="center">
+  <img src="assets/icon/icon-256.png" width="128" height="128" alt="OdinRS icon">
+</p>
 
-Flash Samsung devices in Download Mode from macOS, Linux and Windows. An Odin alternative written in Rust. Not affiliated with Samsung.
+<h1 align="center">OdinRS</h1>
+
+<p align="center">
+  <b>Flash Samsung devices in Download Mode from macOS, Windows and Linux.</b><br>
+  An Odin alternative in Rust. Add the firmware, see exactly what will be written, then write it.<br>
+  Back up, restore and restart from the same window.
+</p>
+
+<p align="center">
+  <a href="https://github.com/NikosBikas/odinrs/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/NikosBikas/odinrs?style=flat-square&label=release&color=1d5bd8"></a>
+  <a href="https://github.com/NikosBikas/odinrs/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/NikosBikas/odinrs/total?style=flat-square&color=26282e"></a>
+  <img alt="Written in Rust" src="https://img.shields.io/badge/made%20with-Rust-b7410e?style=flat-square&logo=rust">
+  <img alt="Platforms: macOS, Windows, Linux" src="https://img.shields.io/badge/platforms-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-26282e?style=flat-square">
+  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2ea44f?style=flat-square">
+  <img alt="Tried on one device" src="https://img.shields.io/badge/tried%20on-one%20device-d69e2e?style=flat-square">
+</p>
+
+<p align="center">
+  <a href="https://github.com/NikosBikas/odinrs/releases/latest"><b>Download</b></a> ·
+  <a href="https://nikosbikas.github.io/odinrs/">Website</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#opening-it-the-first-time">First launch</a> ·
+  <a href="#commands">Commands</a> ·
+  <a href="#backing-up">Backing up</a> ·
+  <a href="#what-it-refuses-to-do">Safety</a> ·
+  <a href="#connecting">Connecting</a> ·
+  <a href="#license">License</a>
+</p>
 
 > [!WARNING]
 > **Tried on one device so far, an SM-T220 from macOS over USB.** Writing `boot` worked both times: the tablet
@@ -9,21 +38,46 @@ Flash Samsung devices in Download Mode from macOS, Linux and Windows. An Odin al
 > Not tried on a real device: full firmware, any other partition or model, and writing from Windows or Linux.
 > Start with `detect` and `pit`, which write nothing. Flashing the wrong firmware can permanently damage a device.
 
-## The app
+<p align="center">
+  <img src="site/img/files.png" width="100%" alt="OdinRS in light mode with a device in Download Mode: an AP file is added, its checksum is OK and the five images inside it are ticked">
+</p>
+<p align="center">
+  <img src="site/img/backup.png" width="100%" alt="OdinRS in dark mode: the Back up page with groups of partitions to choose from"><br>
+  <sub>The pictures use a simulated device.</sub>
+</p>
 
-![OdinRS with a device connected and an AP file added](site/img/files.png)
+## Download
 
-**[Download it](https://github.com/NikosBikas/odinrs/releases)** for macOS, Windows or Linux. Each download has the app and the `odinrs` command.
+Get the latest version from **[Releases](https://github.com/NikosBikas/odinrs/releases/latest)** and pick the file for your computer:
 
-- **macOS** (11 or later, Apple silicon and Intel): move OdinRS to Applications and open it. Apple hasn't checked this app,
-  so the first time macOS stops it. Open System Settings, Privacy & Security, and choose **Open Anyway**.
-- **Windows** (10 or later, 64-bit): unzip it and open `odinrs-gui.exe`. SmartScreen may warn you: choose More info, Run anyway.
-- **Linux** (64-bit Intel or AMD): unpack it and run `./odinrs-gui`.
+| System | File |
+|---|---|
+| **macOS** 11 or later, Apple silicon and Intel | `odinrs-<version>-macos-universal.zip` |
+| **Windows** 10 or later, 64-bit | `odinrs-<version>-windows-x86_64.zip` |
+| **Linux**, 64-bit Intel or AMD | `odinrs-<version>-linux-x86_64.tar.gz` |
 
-The slots are Odin's: BL, AP, CP, CSC and USERDATA. Drop in the firmware zip or its files, press Start, read the
-plan, then write. **One partition** takes a single image out of a full package.
+Each one has the app and the `odinrs` command. `SHA256SUMS` has their checksums.
 
-From the top right: **Guide**, a live **Log** of every step that can show only the problems, and **Options** with the theme, colour and extra checks.
+## Features
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/features-dark.svg">
+  <img src="docs/features-light.svg" width="100%" alt="Flash: a firmware zip, its BL, AP, CP and CSC files, or just one partition. See it before it's written: the plan lists every partition, and nothing is written until you agree. Stops bad files: damaged packages, mixed models and images that don't fit; the bootloader, your data and the IMEI each need your permission. Back up and restore: copies the partitions you choose, compares each with the device, and restores them together; needs root. Restart without buttons: into Download Mode, recovery or Android with USB debugging on; leaving Download Mode works without it. Commands and AI agents: the same checks from a terminal with JSON output.">
+</picture>
+</p>
+
+**How it works:** put the device in Download Mode and connect it. Drop in the firmware zip or its files, press **Start**,
+read the plan, then write. The slots are Odin's: BL, AP, CP, CSC and USERDATA. **One partition** takes a single image out of
+a full package. A live **Log** shows every step, or only the problems, and **Options** has the theme and colour.
+
+## Opening it the first time
+
+The downloads aren't signed with Apple or Microsoft certificates yet.
+
+- **macOS:** move OdinRS to Applications and open it. macOS stops it the first time: open System Settings → Privacy & Security and choose **Open Anyway**.
+- **Windows:** unzip it and open `odinrs-gui.exe`. If SmartScreen appears, choose **More info → Run anyway**.
+- **Linux:** unpack it and run `./odinrs-gui`.
 
 ## Commands
 
@@ -169,5 +223,12 @@ SHOTS=some-folder cargo test --all-features --test gui   # pictures of every scr
 
 ## License
 
-[MIT](LICENSE). The notice in [NOTICE](NOTICE) covers the protocol code, and the Geist font has
-[its own license](assets/fonts/OFL.txt).
+OdinRS is free and open source under the [MIT License](LICENSE). [NOTICE](NOTICE) covers the protocol code, and the Geist font
+has [its own license](assets/fonts/OFL.txt).
+
+OdinRS is an independent project. It is not made, endorsed or supported by Samsung. Samsung, Odin and Galaxy are names of
+their owners, used only to describe compatibility.
+
+<p align="center">
+  Made by <b>Nikolaos Bikas</b>, <a href="https://thecreators.gr">The Creators Digital Agency</a>.
+</p>

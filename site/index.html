@@ -121,6 +121,15 @@ footer{padding:28px 0 40px;font-size:14px;color:var(--weak);border-top:1px solid
   <img src="img/pass.png" width="1360" height="1000" loading="lazy" alt="The finished screen: a green PASS and six ticked partitions.">
  </section>
 
+ <section class="step wrap" data-band="slate|Device is on|Ready to back up.">
+  <div>
+   <h2>Keep a copy first</h2>
+   <p>Back up the device's partitions while it's on. Each copy is compared with the original, and you can restore them together from one folder.</p>
+   <p>This needs root and USB debugging. Photos and apps aren't included.</p>
+  </div>
+  <img src="img/backup.png" width="1360" height="1000" loading="lazy" alt="The Back up page in dark mode, with groups of partitions to choose from.">
+ </section>
+
  <section class="steps-end wrap">
   <div class="two">
    <div>
@@ -143,31 +152,28 @@ footer{padding:28px 0 40px;font-size:14px;color:var(--weak);border-top:1px solid
     <h2>A command line for scripts and AI agents</h2>
     <p>The same checks, with JSON output. An agent can plan a flash on its own, but it can only write a plan whose id it was given, and only if the files and the device haven't changed since.</p>
    </div>
-<pre tabindex="0" aria-label="Example commands"><i># build and install the Mac app</i>
-./packaging/macos.sh --install
-
-<i># the app on Windows or Linux</i>
-cargo run --release --features gui --bin odinrs-gui
-
-<i># look, without writing</i>
+<pre tabindex="0" aria-label="Example commands"><i># look, without writing</i>
 odinrs detect
 odinrs pit --save my-device.pit
 
 <i># plan, then write that exact plan</i>
 odinrs flash --ap AP_*.tar.md5 --only boot --dry-run my-device.pit
-odinrs flash --ap AP_*.tar.md5 --only boot --confirm PLAN_ID</pre>
+odinrs flash --ap AP_*.tar.md5 --only boot --confirm PLAN_ID
+
+<i># copy the partitions, with the device on</i>
+odinrs backup ~/Backups</pre>
   </div>
  </section>
 
  <section class="wrap" id="status">
   <div class="state">
    <h2>Tried on one device so far</h2>
-   <p>On a Galaxy Tab A7 Lite, connected to a Mac, it wrote the boot partition twice. Both times the tablet started, and the partition read back identical to the file.</p>
-   <p>Full firmware, other partitions, other models, and writing from Windows or Linux haven't been tried on a real device.</p>
+   <p>On a Galaxy Tab A7 Lite, connected to a Mac, it wrote the boot partition twice. Both times the tablet started, and the partition read back identical to the file. Backing up worked too, and every copy matched the device.</p>
+   <p>Full firmware, restoring a backup, other partitions, other models, and writing from Windows or Linux haven't been tried on a real device.</p>
   </div>
  </section>
 </main>
-<footer><div class="wrap">OdinRS is an independent project and isn't affiliated with Samsung.</div></footer>
+<footer><div class="wrap">OdinRS is an independent project and isn't affiliated with Samsung. <a href="https://github.com/NikosBikas/odinrs">Source code and help</a>, under the MIT license.</div></footer>
 
 <script>
 const band=document.getElementById('band'),title=document.getElementById('title'),sub=document.getElementById('sub');
