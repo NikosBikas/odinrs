@@ -1,9 +1,6 @@
 OdinRS implements Samsung's Download Mode protocol based on the source of Heimdall,
 https://github.com/Benjamin-Dobell/Heimdall, whose license follows.
 
-Behaviour was also compared with Thor (https://github.com/Samsung-Loki/Thor, MPL-2.0) and
-OdinMac (https://github.com/h4rithd/OdinMac, MIT). No code was copied from either.
-
 ----------------------------------------------------------------------
 Copyright (c) 2010-2017 Benjamin Dobell, Glass Echidna
 

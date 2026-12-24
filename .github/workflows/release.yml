@@ -1,0 +1,83 @@
+name: Release
+# A version tag builds the downloads into a draft release, to be checked and
+# published by hand. Started by hand, it only builds them.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: macos-latest, name: macos-universal, targets: aarch64-apple-darwin x86_64-apple-darwin }
+          # Built on an older Ubuntu so it runs on older systems too.
+          - { os: ubuntu-22.04, name: linux-x86_64, targets: x86_64-unknown-linux-gnu }
+          - { os: windows-latest, name: windows-x86_64, targets: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGETS: ${{ matrix.targets }}
+      NAME: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that the tag matches the version
+        if: github.ref_type == 'tag'
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add $TARGETS
+      - name: Build
+        run: |
+          case "$RUNNER_OS" in
+            macOS) ./packaging/macos.sh --universal ;;
+            # No Visual C++ runtime to install.
+            Windows) RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --locked --features gui ;;
+            *) cargo build --release --locked --features gui ;;
+          esac
+      - name: Pack
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          dir="odinrs-$version-$NAME"
+          mkdir -p "$dir/licenses" out
+          cp README.md LICENSE NOTICE "$dir/"
+          cp assets/fonts/OFL.txt "$dir/licenses/Geist-font.txt"
+          python3 packaging/licenses.py $TARGETS > "$dir/licenses/libraries.txt"
+          case "$RUNNER_OS" in
+            macOS)
+              cp target/universal/odinrs "$dir/"
+              ditto target/OdinRS.app "$dir/OdinRS.app"
+              ditto -c -k --keepParent "$dir" "out/$dir.zip" ;;
+            Windows)
+              cp target/release/odinrs.exe target/release/odinrs-gui.exe "$dir/"
+              7z a "out/$dir.zip" "$dir" ;;
+            *)
+              cp target/release/odinrs target/release/odinrs-gui "$dir/"
+              tar czf "out/$dir.tar.gz" "$dir" ;;
+          esac
+      - name: Run it
+        run: |
+          case "$RUNNER_OS" in Windows) exe=.exe ;; *) exe= ;; esac
+          ./odinrs-*/odinrs$exe --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error
+  draft:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - run: sha256sum odinrs-* > SHA256SUMS && cat SHA256SUMS
+      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "OdinRS ${GITHUB_REF_NAME#v}" --notes "" odinrs-* SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
