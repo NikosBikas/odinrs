@@ -16,7 +16,7 @@
   <img alt="Written in Rust" src="https://img.shields.io/badge/made%20with-Rust-b7410e?style=flat-square&logo=rust">
   <img alt="Platforms: macOS, Windows, Linux" src="https://img.shields.io/badge/platforms-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-26282e?style=flat-square">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2ea44f?style=flat-square">
-  <img alt="Tried on one device" src="https://img.shields.io/badge/tried%20on-one%20device-d69e2e?style=flat-square">
+  <img alt="Status: early version" src="https://img.shields.io/badge/status-early%20version-d69e2e?style=flat-square">
 </p>
 
 <p align="center">
@@ -27,16 +27,14 @@
   <a href="#commands">Commands</a> ·
   <a href="#backing-up">Backing up</a> ·
   <a href="#what-it-refuses-to-do">Safety</a> ·
+  <a href="#tested-devices">Tested devices</a> ·
   <a href="#connecting">Connecting</a> ·
   <a href="#license">License</a>
 </p>
 
 > [!WARNING]
-> **Tried on one device so far, an SM-T220 from macOS over USB.** Writing `boot` worked both times: the tablet
-> started, and `boot` read back identical to the file. Every partition size that could be compared matched Android's own.
-> Backing up works on it too, and every copy matched the device.
-> Not tried on a real device: full firmware, any other partition or model, and writing from Windows or Linux.
-> Start with `detect` and `pit`, which write nothing. Flashing the wrong firmware can permanently damage a device.
+> **Early version.** Flashing the wrong firmware can permanently damage a device, so use files for your exact model and
+> back up first. [See what has been tested](#tested-devices).
 
 <p align="center">
   <img src="site/img/files.png" width="100%" alt="OdinRS in light mode with a device in Download Mode: an AP file is added, its checksum is OK and the five images inside it are ticked">
@@ -185,6 +183,15 @@ which is also a ready-made skill: [`skills/odinrs/SKILL.md`](skills/odinrs/SKILL
 
 Without a person at the keyboard, OdinRS writes only a plan that was already reviewed. `--dry-run` gives the
 plan an id, and `flash --confirm <id>` stops if the files or the device differ from it. There is no `--yes`.
+
+## Tested devices
+
+| Device | Works | Not tried yet |
+|---|---|---|
+| Galaxy Tab A7 Lite (SM-T220), from macOS | Reading the partition table, writing `boot`, backing up | Full firmware, other partitions, restoring a backup |
+
+Other models, and writing from Windows or Linux, haven't been tried on a real device yet. `odinrs detect` and `odinrs pit` write
+nothing, so they're a safe way to start. Tried it on another device? [Tell us how it went](https://github.com/NikosBikas/odinrs/issues).
 
 ## What it refuses to do
 
