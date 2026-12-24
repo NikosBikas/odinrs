@@ -1,0 +1,649 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-24T11:28:55+00:00",
+  "title": "Design System: OdinRS",
+  "extensions": {
+    "colorMeta": {
+      "accent-blue": {
+        "role": "primary",
+        "displayName": "Connection Blue",
+        "canonical": "#1d5bd8",
+        "tonalRamp": [
+          "oklch(15% 0.081 262)",
+          "oklch(26% 0.115 262)",
+          "oklch(38% 0.150 262)",
+          "oklch(49% 0.185 262)",
+          "oklch(61% 0.185 262)",
+          "oklch(72% 0.150 262)",
+          "oklch(84% 0.115 262)",
+          "oklch(95% 0.081 262)"
+        ]
+      },
+      "accent-blue-hover": {
+        "role": "primary",
+        "displayName": "Pressed Blue",
+        "canonical": "#1747a8",
+        "tonalRamp": [
+          "oklch(15% 0.066 262)",
+          "oklch(26% 0.094 262)",
+          "oklch(38% 0.122 262)",
+          "oklch(49% 0.150 262)",
+          "oklch(61% 0.150 262)",
+          "oklch(72% 0.122 262)",
+          "oklch(84% 0.094 262)",
+          "oklch(95% 0.066 262)"
+        ]
+      },
+      "accent-blue-on-dark": {
+        "role": "primary",
+        "displayName": "Night Blue",
+        "canonical": "#8db4ff",
+        "tonalRamp": [
+          "oklch(15% 0.046 263)",
+          "oklch(26% 0.066 263)",
+          "oklch(38% 0.086 263)",
+          "oklch(49% 0.106 263)",
+          "oklch(61% 0.106 263)",
+          "oklch(72% 0.086 263)",
+          "oklch(84% 0.066 263)",
+          "oklch(95% 0.046 263)"
+        ]
+      },
+      "accent-cyan": {
+        "role": "primary",
+        "displayName": "Cyan",
+        "canonical": "#0b6a86",
+        "tonalRamp": [
+          "oklch(15% 0.036 225)",
+          "oklch(26% 0.051 225)",
+          "oklch(38% 0.067 225)",
+          "oklch(49% 0.082 225)",
+          "oklch(61% 0.082 225)",
+          "oklch(72% 0.067 225)",
+          "oklch(84% 0.051 225)",
+          "oklch(95% 0.036 225)"
+        ]
+      },
+      "accent-cyan-on-dark": {
+        "role": "primary",
+        "displayName": "Night Cyan",
+        "canonical": "#6ccbe4",
+        "tonalRamp": [
+          "oklch(15% 0.039 217)",
+          "oklch(26% 0.055 217)",
+          "oklch(38% 0.072 217)",
+          "oklch(49% 0.088 217)",
+          "oklch(61% 0.088 217)",
+          "oklch(72% 0.072 217)",
+          "oklch(84% 0.055 217)",
+          "oklch(95% 0.039 217)"
+        ]
+      },
+      "accent-violet": {
+        "role": "primary",
+        "displayName": "Violet",
+        "canonical": "#6b40cf",
+        "tonalRamp": [
+          "oklch(15% 0.083 291)",
+          "oklch(26% 0.118 291)",
+          "oklch(38% 0.154 291)",
+          "oklch(49% 0.189 291)",
+          "oklch(61% 0.189 291)",
+          "oklch(72% 0.154 291)",
+          "oklch(84% 0.118 291)",
+          "oklch(95% 0.083 291)"
+        ]
+      },
+      "accent-violet-on-dark": {
+        "role": "primary",
+        "displayName": "Night Violet",
+        "canonical": "#bda6ff",
+        "tonalRamp": [
+          "oklch(15% 0.051 295)",
+          "oklch(26% 0.072 295)",
+          "oklch(38% 0.094 295)",
+          "oklch(49% 0.116 295)",
+          "oklch(61% 0.116 295)",
+          "oklch(72% 0.094 295)",
+          "oklch(84% 0.072 295)",
+          "oklch(95% 0.051 295)"
+        ]
+      },
+      "accent-pink": {
+        "role": "primary",
+        "displayName": "Pink",
+        "canonical": "#a82f78",
+        "tonalRamp": [
+          "oklch(15% 0.069 348)",
+          "oklch(26% 0.099 348)",
+          "oklch(38% 0.128 348)",
+          "oklch(49% 0.158 348)",
+          "oklch(61% 0.158 348)",
+          "oklch(72% 0.128 348)",
+          "oklch(84% 0.099 348)",
+          "oklch(95% 0.069 348)"
+        ]
+      },
+      "accent-pink-on-dark": {
+        "role": "primary",
+        "displayName": "Night Pink",
+        "canonical": "#f29bcf",
+        "tonalRamp": [
+          "oklch(15% 0.049 344)",
+          "oklch(26% 0.070 344)",
+          "oklch(38% 0.090 344)",
+          "oklch(49% 0.111 344)",
+          "oklch(61% 0.111 344)",
+          "oklch(72% 0.090 344)",
+          "oklch(84% 0.070 344)",
+          "oklch(95% 0.049 344)"
+        ]
+      },
+      "accent-graphite": {
+        "role": "primary",
+        "displayName": "Graphite",
+        "canonical": "#4b5260",
+        "tonalRamp": [
+          "oklch(15% 0.010 264)",
+          "oklch(26% 0.014 264)",
+          "oklch(38% 0.018 264)",
+          "oklch(49% 0.023 264)",
+          "oklch(61% 0.023 264)",
+          "oklch(72% 0.018 264)",
+          "oklch(84% 0.014 264)",
+          "oklch(95% 0.010 264)"
+        ]
+      },
+      "accent-graphite-on-dark": {
+        "role": "primary",
+        "displayName": "Night Graphite",
+        "canonical": "#c6cbd5",
+        "tonalRamp": [
+          "oklch(15% 0.006 264)",
+          "oklch(26% 0.009 264)",
+          "oklch(38% 0.011 264)",
+          "oklch(49% 0.014 264)",
+          "oklch(61% 0.014 264)",
+          "oklch(72% 0.011 264)",
+          "oklch(84% 0.009 264)",
+          "oklch(95% 0.006 264)"
+        ]
+      },
+      "pass": {
+        "role": "tertiary",
+        "displayName": "Pass Green",
+        "canonical": "#12743c",
+        "tonalRamp": [
+          "oklch(15% 0.049 152)",
+          "oklch(26% 0.070 152)",
+          "oklch(38% 0.091 152)",
+          "oklch(49% 0.112 152)",
+          "oklch(61% 0.112 152)",
+          "oklch(72% 0.091 152)",
+          "oklch(84% 0.070 152)",
+          "oklch(95% 0.049 152)"
+        ]
+      },
+      "pass-on-dark": {
+        "role": "tertiary",
+        "displayName": "Night Pass Green",
+        "canonical": "#5fd08e",
+        "tonalRamp": [
+          "oklch(15% 0.056 155)",
+          "oklch(26% 0.081 155)",
+          "oklch(38% 0.105 155)",
+          "oklch(49% 0.129 155)",
+          "oklch(61% 0.129 155)",
+          "oklch(72% 0.105 155)",
+          "oklch(84% 0.081 155)",
+          "oklch(95% 0.056 155)"
+        ]
+      },
+      "fail": {
+        "role": "tertiary",
+        "displayName": "Fail Red",
+        "canonical": "#b42c23",
+        "tonalRamp": [
+          "oklch(15% 0.070 29)",
+          "oklch(26% 0.099 29)",
+          "oklch(38% 0.129 29)",
+          "oklch(49% 0.159 29)",
+          "oklch(61% 0.159 29)",
+          "oklch(72% 0.129 29)",
+          "oklch(84% 0.099 29)",
+          "oklch(95% 0.070 29)"
+        ]
+      },
+      "fail-on-dark": {
+        "role": "tertiary",
+        "displayName": "Night Fail Red",
+        "canonical": "#ff9087",
+        "tonalRamp": [
+          "oklch(15% 0.054 26)",
+          "oklch(26% 0.077 26)",
+          "oklch(38% 0.101 26)",
+          "oklch(49% 0.124 26)",
+          "oklch(61% 0.124 26)",
+          "oklch(72% 0.101 26)",
+          "oklch(84% 0.077 26)",
+          "oklch(95% 0.054 26)"
+        ]
+      },
+      "caution": {
+        "role": "tertiary",
+        "displayName": "Caution Amber",
+        "canonical": "#7a4e00",
+        "tonalRamp": [
+          "oklch(15% 0.040 72)",
+          "oklch(26% 0.057 72)",
+          "oklch(38% 0.073 72)",
+          "oklch(49% 0.090 72)",
+          "oklch(61% 0.090 72)",
+          "oklch(72% 0.073 72)",
+          "oklch(84% 0.057 72)",
+          "oklch(95% 0.040 72)"
+        ]
+      },
+      "caution-on-dark": {
+        "role": "tertiary",
+        "displayName": "Night Caution Amber",
+        "canonical": "#f2bd5a",
+        "tonalRamp": [
+          "oklch(15% 0.052 81)",
+          "oklch(26% 0.075 81)",
+          "oklch(38% 0.097 81)",
+          "oklch(49% 0.120 81)",
+          "oklch(61% 0.120 81)",
+          "oklch(72% 0.097 81)",
+          "oklch(84% 0.075 81)",
+          "oklch(95% 0.052 81)"
+        ]
+      },
+      "caution-ground": {
+        "role": "tertiary",
+        "displayName": "Caution Ground",
+        "canonical": "#fdf6e6",
+        "tonalRamp": [
+          "oklch(15% 0.009 87)",
+          "oklch(26% 0.013 87)",
+          "oklch(38% 0.017 87)",
+          "oklch(49% 0.020 87)",
+          "oklch(61% 0.020 87)",
+          "oklch(72% 0.017 87)",
+          "oklch(84% 0.013 87)",
+          "oklch(95% 0.009 87)"
+        ]
+      },
+      "caution-ground-dark": {
+        "role": "tertiary",
+        "displayName": "Night Caution Ground",
+        "canonical": "#2a2517",
+        "tonalRamp": [
+          "oklch(15% 0.010 91)",
+          "oklch(26% 0.014 91)",
+          "oklch(38% 0.019 91)",
+          "oklch(49% 0.023 91)",
+          "oklch(61% 0.023 91)",
+          "oklch(72% 0.019 91)",
+          "oklch(84% 0.014 91)",
+          "oklch(95% 0.010 91)"
+        ]
+      },
+      "ground": {
+        "role": "neutral",
+        "displayName": "Ground",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.000 90)",
+          "oklch(26% 0.000 90)",
+          "oklch(38% 0.000 90)",
+          "oklch(49% 0.000 90)",
+          "oklch(61% 0.000 90)",
+          "oklch(72% 0.000 90)",
+          "oklch(84% 0.000 90)",
+          "oklch(95% 0.000 90)"
+        ]
+      },
+      "ground-dark": {
+        "role": "neutral",
+        "displayName": "Night Ground",
+        "canonical": "#17181b",
+        "tonalRamp": [
+          "oklch(15% 0.002 271)",
+          "oklch(26% 0.003 271)",
+          "oklch(38% 0.005 271)",
+          "oklch(49% 0.006 271)",
+          "oklch(61% 0.006 271)",
+          "oklch(72% 0.005 271)",
+          "oklch(84% 0.003 271)",
+          "oklch(95% 0.002 271)"
+        ]
+      },
+      "tint": {
+        "role": "neutral",
+        "displayName": "Tint",
+        "canonical": "#f5f6f8",
+        "tonalRamp": [
+          "oklch(15% 0.001 265)",
+          "oklch(26% 0.002 265)",
+          "oklch(38% 0.002 265)",
+          "oklch(49% 0.003 265)",
+          "oklch(61% 0.003 265)",
+          "oklch(72% 0.002 265)",
+          "oklch(84% 0.002 265)",
+          "oklch(95% 0.001 265)"
+        ]
+      },
+      "tint-dark": {
+        "role": "neutral",
+        "displayName": "Night Tint",
+        "canonical": "#1f2125",
+        "tonalRamp": [
+          "oklch(15% 0.003 264)",
+          "oklch(26% 0.005 264)",
+          "oklch(38% 0.006 264)",
+          "oklch(49% 0.007 264)",
+          "oklch(61% 0.007 264)",
+          "oklch(72% 0.006 264)",
+          "oklch(84% 0.005 264)",
+          "oklch(95% 0.003 264)"
+        ]
+      },
+      "field-dark": {
+        "role": "neutral",
+        "displayName": "Night Field",
+        "canonical": "#232529",
+        "tonalRamp": [
+          "oklch(15% 0.003 264)",
+          "oklch(26% 0.005 264)",
+          "oklch(38% 0.006 264)",
+          "oklch(49% 0.007 264)",
+          "oklch(61% 0.007 264)",
+          "oklch(72% 0.006 264)",
+          "oklch(84% 0.005 264)",
+          "oklch(95% 0.003 264)"
+        ]
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "#e4e6ea",
+        "tonalRamp": [
+          "oklch(15% 0.002 265)",
+          "oklch(26% 0.003 265)",
+          "oklch(38% 0.004 265)",
+          "oklch(49% 0.005 265)",
+          "oklch(61% 0.005 265)",
+          "oklch(72% 0.004 265)",
+          "oklch(84% 0.003 265)",
+          "oklch(95% 0.002 265)"
+        ]
+      },
+      "hairline-dark": {
+        "role": "neutral",
+        "displayName": "Night Hairline",
+        "canonical": "#303338",
+        "tonalRamp": [
+          "oklch(15% 0.004 261)",
+          "oklch(26% 0.006 261)",
+          "oklch(38% 0.007 261)",
+          "oklch(49% 0.009 261)",
+          "oklch(61% 0.009 261)",
+          "oklch(72% 0.007 261)",
+          "oklch(84% 0.006 261)",
+          "oklch(95% 0.004 261)"
+        ]
+      },
+      "edge": {
+        "role": "neutral",
+        "displayName": "Edge",
+        "canonical": "#8b919d",
+        "tonalRamp": [
+          "oklch(15% 0.008 264)",
+          "oklch(26% 0.011 264)",
+          "oklch(38% 0.014 264)",
+          "oklch(49% 0.017 264)",
+          "oklch(61% 0.017 264)",
+          "oklch(72% 0.014 264)",
+          "oklch(84% 0.011 264)",
+          "oklch(95% 0.008 264)"
+        ]
+      },
+      "edge-dark": {
+        "role": "neutral",
+        "displayName": "Night Edge",
+        "canonical": "#737985",
+        "tonalRamp": [
+          "oklch(15% 0.008 264)",
+          "oklch(26% 0.011 264)",
+          "oklch(38% 0.015 264)",
+          "oklch(49% 0.018 264)",
+          "oklch(61% 0.018 264)",
+          "oklch(72% 0.015 264)",
+          "oklch(84% 0.011 264)",
+          "oklch(95% 0.008 264)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#16181d",
+        "tonalRamp": [
+          "oklch(15% 0.004 268)",
+          "oklch(26% 0.006 268)",
+          "oklch(38% 0.008 268)",
+          "oklch(49% 0.009 268)",
+          "oklch(61% 0.009 268)",
+          "oklch(72% 0.008 268)",
+          "oklch(84% 0.006 268)",
+          "oklch(95% 0.004 268)"
+        ]
+      },
+      "ink-dark": {
+        "role": "neutral",
+        "displayName": "Night Ink",
+        "canonical": "#ececee",
+        "tonalRamp": [
+          "oklch(15% 0.001 286)",
+          "oklch(26% 0.002 286)",
+          "oklch(38% 0.002 286)",
+          "oklch(49% 0.002 286)",
+          "oklch(61% 0.002 286)",
+          "oklch(72% 0.002 286)",
+          "oklch(84% 0.002 286)",
+          "oklch(95% 0.001 286)"
+        ]
+      },
+      "ink-quiet": {
+        "role": "neutral",
+        "displayName": "Quiet Ink",
+        "canonical": "#626977",
+        "tonalRamp": [
+          "oklch(15% 0.009 264)",
+          "oklch(26% 0.014 264)",
+          "oklch(38% 0.018 264)",
+          "oklch(49% 0.022 264)",
+          "oklch(61% 0.022 264)",
+          "oklch(72% 0.018 264)",
+          "oklch(84% 0.014 264)",
+          "oklch(95% 0.009 264)"
+        ]
+      },
+      "ink-quiet-dark": {
+        "role": "neutral",
+        "displayName": "Night Quiet Ink",
+        "canonical": "#9ea3ad",
+        "tonalRamp": [
+          "oklch(15% 0.006 264)",
+          "oklch(26% 0.009 264)",
+          "oklch(38% 0.012 264)",
+          "oklch(49% 0.014 264)",
+          "oklch(61% 0.014 264)",
+          "oklch(72% 0.012 264)",
+          "oklch(84% 0.009 264)",
+          "oklch(95% 0.006 264)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "heading": {
+        "displayName": "Heading",
+        "purpose": "The question a screen answers, such as what will be written."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "The status line only."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Text, buttons and file names."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Slot names, entry names and the chosen tab."
+      },
+      "small": {
+        "displayName": "Small",
+        "purpose": "Secondary text, sizes and the log."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "status-fill",
+        "value": "transform 0.7s cubic-bezier(.16,1,.3,1)",
+        "purpose": "The status line's progress on the website. Off when reduced motion is asked for."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "app-minimum",
+        "value": "560px"
+      },
+      {
+        "name": "site-one-column",
+        "value": "820px"
+      },
+      {
+        "name": "site-small",
+        "value": "520px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one filled button on a screen.",
+      "html": "<button class=\"ds-primary\">Start</button>",
+      "css": ".ds-primary{display:inline-block;font:14px Geist,system-ui,sans-serif;height:30px;padding:5px 12px;border-radius:5px;box-sizing:border-box;cursor:pointer;font-weight:500;min-width:84px;border:0;background:#1d5bd8;color:#fff}.ds-primary:hover,.ds-primary:active{background:#1747a8}.ds-primary:disabled{opacity:.55}.ds-primary:focus-visible{outline:2px solid #1d5bd8;outline-offset:1px}"
+    },
+    {
+      "name": "Risky Write Button",
+      "kind": "button",
+      "refersTo": "button-primary-risky",
+      "description": "Replaces the primary button when the plan can't be undone.",
+      "html": "<button class=\"ds-risky\">Write 2 partitions</button>",
+      "css": ".ds-risky{display:inline-block;font:14px Geist,system-ui,sans-serif;height:30px;padding:5px 12px;border-radius:5px;box-sizing:border-box;cursor:pointer;font-weight:500;min-width:84px;border:0;background:#b42c23;color:#fff}.ds-risky:hover,.ds-risky:active{background:#8c221b}.ds-risky:focus-visible{outline:2px solid #1d5bd8;outline-offset:1px}"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Everything beside the primary action.",
+      "html": "<button class=\"ds-second\">Reset</button>",
+      "css": ".ds-second{display:inline-block;font:14px Geist,system-ui,sans-serif;height:30px;padding:5px 12px;border-radius:5px;box-sizing:border-box;cursor:pointer;border:1px solid #e4e6ea;background:#fff;color:#16181d}.ds-second:hover,.ds-second:active{background:#f5f6f8}.ds-second:focus-visible{outline:2px solid #1d5bd8;outline-offset:1px}"
+    },
+    {
+      "name": "Tabs",
+      "kind": "nav",
+      "description": "The pages of the app.",
+      "html": "<div class=\"ds-tabs\"><button class=\"ds-tab ds-on\">Flash</button><button class=\"ds-tab\">Back up</button><button class=\"ds-tab\">Restore</button><button class=\"ds-tab\">Device</button></div>",
+      "css": ".ds-tabs{display:flex;gap:18px}.ds-tab{font:14px Geist,system-ui,sans-serif;height:28px;padding:0;border:0;border-bottom:2px solid transparent;background:none;color:#626977;cursor:pointer}.ds-tab:hover,.ds-tab:active{color:#16181d}.ds-on{font-weight:500;color:#16181d;border-color:#1d5bd8}.ds-tab:focus-visible{outline:2px solid #1d5bd8;outline-offset:1px}"
+    },
+    {
+      "name": "File Row",
+      "kind": "custom",
+      "refersTo": "file-row",
+      "description": "One of Odin's slots.",
+      "html": "<button class=\"ds-row\"><b>AP</b><span>System</span><small>Android itself. The largest file.</small><em>Choose</em></button>",
+      "css": ".ds-row{display:flex;align-items:center;gap:6px;width:100%;height:40px;padding:0;border:0;border-bottom:1px solid #e4e6ea;background:none;color:#16181d;font:14px Geist,system-ui,sans-serif;text-align:left;cursor:pointer}.ds-row b{width:72px;font-weight:500}.ds-row small{font-size:13px;color:#626977}.ds-row em{margin-left:auto;font-size:13px;font-style:normal;color:#1d5bd8}.ds-row:hover,.ds-row:active{background:#f5f6f8;border-radius:5px}.ds-row:focus-visible{outline:2px solid #1d5bd8;outline-offset:1px}"
+    },
+    {
+      "name": "Status Line",
+      "kind": "custom",
+      "description": "Where the whole job is, on every page.",
+      "html": "<div class=\"ds-status\"><i></i><div><b>Writing super 24%</b><span>2 of 6 partitions. Don't unplug the device.</span></div></div>",
+      "css": ".ds-status{position:relative;display:flex;gap:10px;padding:10px 20px;background:#fff;border-bottom:1px solid #e4e6ea;font:13px Geist,system-ui,sans-serif;color:#626977}.ds-status::after{content:'';position:absolute;left:0;bottom:-1px;width:24%;height:3px;background:#1d5bd8}.ds-status i{width:8px;height:8px;margin-top:6px;border-radius:50%;background:#1d5bd8}.ds-status b{display:block;font-size:15px;font-weight:500;color:#16181d}"
+    },
+    {
+      "name": "Notice with Consent",
+      "kind": "custom",
+      "refersTo": "notice",
+      "description": "An irreversible write, beside the file that causes it.",
+      "html": "<label class=\"ds-notice\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 20 20\" fill=\"none\" stroke=\"#7a4e00\" stroke-width=\"2\"><path d=\"M10 2.5 18.5 17h-17zM10 8v4M10 14.4v.2\"/></svg><input type=\"checkbox\">Erase everything stored on the device.</label>",
+      "css": ".ds-notice{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:5px;background:#fdf6e6;color:#16181d;font:14px Geist,system-ui,sans-serif}.ds-notice input{accent-color:#1d5bd8}.ds-notice input:focus-visible{outline:2px solid #1d5bd8;outline-offset:1px}"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "text-field",
+      "description": "Optional details in Options.",
+      "html": "<input class=\"ds-field\" placeholder=\"Build number\" aria-label=\"Model\">",
+      "css": ".ds-field{width:190px;padding:6px 8px;box-sizing:border-box;border:1px solid #8b919d;border-radius:5px;background:#fff;color:#16181d;font:14px Geist,system-ui,sans-serif}.ds-field::placeholder{color:#626977}.ds-field:hover,.ds-field:active{border-color:#1d5bd8}.ds-field:focus-visible{outline:2px solid #1d5bd8;outline-offset:1px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Checklist",
+    "overview": "OdinRS works like a preflight checklist. One line per item, everything verified before anything happens, and a plain result at the end. Odin's own slots are the list, so people who know Odin feel at home and first-timers can follow it from top to bottom.\n\nIt is minimal on purpose. An earlier version had a tall coloured status band, a permanent guide sidebar and boxed rows, and the owner found it bulky. Guide, Log and Options were later a narrow side panel that squeezed the list, and the owner found that odd. Then jobs piled up on one page beside two sets of tabs, and it was hard to find anything. Now there is one row of pages, with one job on each. None of these come back.",
+    "keyCharacteristics": [
+      "One row of pages, a status line, one list and one row of actions.",
+      "Neutral grounds, with one accent for what can be pressed or is connected.",
+      "Green, red and amber only ever mean PASS, FAIL and risk.",
+      "Flat: hairlines and tints, no shadows.",
+      "The same layout in light and dark, from 760 x 560 up to a full screen."
+    ],
+    "rules": [
+      {
+        "name": "The Reserved Colours Rule",
+        "body": "Green, red and amber mean PASS, FAIL and stopped or risky. They are never decoration and never offered as accents.",
+        "section": "colors"
+      },
+      {
+        "name": "The Never Colour Alone Rule",
+        "body": "Every state also has a word or an icon. Cover the colours and it must still be clear.",
+        "section": "colors"
+      },
+      {
+        "name": "The Sixteen Pixel Rule",
+        "body": "Nothing in the app is larger than 16px. Weight and position make the hierarchy, not size.",
+        "section": "typography"
+      },
+      {
+        "name": "The Always Flat Rule",
+        "body": "No shadows anywhere. Rows are parted by hairlines, and state is shown by a tint.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do give every irreversible write its own tick box beside the file that causes it, repeat it above the list on the review screen, and turn the Write button red (#b42c23).",
+      "Do keep the status line visible on every page, including during a write.",
+      "Do make everything reachable by keyboard, with a 2px focus ring in the accent.",
+      "Do put a new page on the list's grid: name on the left, content on the right, hairlines between.",
+      "Do define colours in `src/gui/widgets.rs`, the only place that holds them for the app."
+    ],
+    "donts": [
+      "Don't bring back the tall status band, the permanent sidebar, the side panel or boxed rows.",
+      "Don't add pop-ups or extra steps. There is one review step before writing.",
+      "Don't hide a risk. A warning may be quiet, but it is always on screen.",
+      "Don't put two filled buttons on one screen.",
+      "Don't use shadows, gradients or Samsung logos and artwork."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "21d5f3a3e7889479a9fe577b9fa2c7831b8e8a64ba18b95ad2a67e753633c4c2"
+  }
+}

@@ -2,7 +2,7 @@ mod common;
 
 use std::io::Read;
 
-use common::{Part, Sim, pit};
+use common::{Part, Sim, T220, pit};
 use odinrs::pit::{Entry, Pit};
 use odinrs::protocol::Session;
 use odinrs::transport::Transport;
@@ -63,7 +63,7 @@ fn writes_exact_bytes_at_awkward_sizes() {
     }
 }
 
-/// OdinMac issue 4: images over 4 GiB were cut short yet reported as written.
+/// Images over 4 GiB were cut short yet reported as written.
 #[test]
 fn images_over_4_gib_arrive_whole() {
     let size = (4u64 << 30) + (512 << 20) + 5;
@@ -108,7 +108,7 @@ fn short_image_is_an_error() {
     );
 }
 
-/// OdinMac issue 3: Download Mode ignores a second handshake.
+/// Download Mode ignores a second handshake.
 #[test]
 fn silent_device_explains_the_way_out() {
     struct Silent;
@@ -162,7 +162,7 @@ fn works_over_a_serial_port() {
     assert!(sim.join().unwrap().0.flash[&1] == image);
 }
 
-/// odin4 issues 281 and 284: some devices answer only after the USB connection
+/// Some devices answer only after the USB connection
 /// has been cleared or reset, and an early answer can turn up late.
 #[test]
 fn retries_a_deaf_device() {
@@ -210,4 +210,110 @@ fn retries_a_deaf_device() {
         late: false,
     };
     assert!(Session::begin(&mut dead).is_err());
+}
+
+#[test]
+fn asks_the_device_what_it_is() {
+    use odinrs::protocol::ask_device;
+    use std::cell::RefCell;
+    let mut sim = Sim::new(table());
+    sim.info = Some(T220);
+    let log = RefCell::new(Vec::new());
+    let info = ask_device(&mut sim, &|l| log.borrow_mut().push(l)).unwrap();
+    assert_eq!(
+        (
+            info.model.as_deref(),
+            info.build.as_deref(),
+            info.storage_gb
+        ),
+        (Some("SM-T220"), Some("T220XXU8EXH2"), Some(32))
+    );
+    let shown = format!("{info:?} {:?}", log.borrow());
+    assert!(!shown.contains("SECRETSERIAL"), "{shown}");
+    // Other tools flash straight after asking.
+    flash_one(&mut sim, &pattern(5000)).unwrap();
+
+    let e = ask_device(&mut Sim::new(table()), &|_| {}).unwrap_err();
+    assert!(format!("{e:#}").contains("without asking"), "{e:#}");
+}
+
+#[test]
+fn the_log_follows_every_step() {
+    use std::cell::RefCell;
+    let log = RefCell::new(Vec::new());
+    let push = |l| log.borrow_mut().push(l);
+    let mut sim = Sim::new(table());
+    let mut s = Session::begin_logged(&mut sim, &push).unwrap();
+    let p = Pit::parse(&s.read_pit().unwrap()).unwrap();
+    let image = pattern(31 << 20);
+    s.announce(image.len() as u64).unwrap();
+    s.flash(&p.entries[0], &mut &image[..], 31 << 20, &mut |_| {})
+        .unwrap();
+    s.end(true).unwrap();
+    let text = log.borrow().join("\n");
+    let mut at = 0;
+    for step in [
+        "Handshake",
+        "protocol 3",
+        "Partition table read: 4 entries",
+        "Announced 31.0 MiB",
+        "Writing boot, 31.0 MiB",
+        "boot: 30.0 MiB of 31.0 MiB",
+        "boot written in",
+        "Session closed",
+        "Restarting",
+    ] {
+        at += text[at..]
+            .find(step)
+            .unwrap_or_else(|| panic!("{step} missing or out of order in:\n{text}"));
+    }
+}
+
+/// Reported for the SM-A075F: no handshake once it has said what it is.
+#[test]
+fn a_device_that_locks_after_answering_is_not_written() {
+    let mut sim = Sim::new(table());
+    sim.info = Some(T220);
+    sim.locks_after_info = true;
+    odinrs::protocol::ask_device(&mut sim, &|_| {}).unwrap();
+    let e = flash_one(&mut sim, &pattern(5000)).unwrap_err();
+    assert!(format!("{e:#}").contains("enter Download Mode again"));
+    assert!(sim.written.is_empty());
+}
+
+/// Interfaces of a real SM-T220 running a generic system image, which has the
+/// same product ID as Download Mode.
+#[test]
+fn android_is_not_mistaken_for_download_mode() {
+    use odinrs::transport::{Mode, mode};
+    let adb = (0xff, 0x42, 1);
+    let modem = [(2, 2, 1), (10, 0, 0)];
+    assert_eq!(mode(0x685d, &[adb]), Some(Mode::Android));
+    // File transfer alone: switched on, with USB debugging off.
+    assert_eq!(mode(0x6860, &[(6, 1, 1)]), Some(Mode::Android));
+    assert!(!odinrs::transport::has_adb(&[(6, 1, 1)]) && odinrs::transport::has_adb(&[adb]));
+    assert_eq!(mode(0x685d, &modem), Some(Mode::Download));
+    // Stock Android: file transfer, modem and adb together.
+    assert_eq!(
+        mode(0x6860, &[(6, 1, 1), modem[0], modem[1], adb]),
+        Some(Mode::Android)
+    );
+    assert_eq!(mode(0x685d, &[]), Some(Mode::Download));
+    // A Samsung SSD is neither.
+    assert_eq!(mode(0x61f5, &[(8, 6, 0x50)]), None);
+    #[cfg(not(windows))]
+    assert_eq!(mode(0x685d, &[(8, 6, 0x50)]), Some(Mode::Android));
+}
+
+/// adb also lists devices on the network. Only the one on the cable counts.
+#[test]
+fn adb_must_see_the_device_on_the_cable() {
+    use odinrs::adb::check_ready;
+    let list =
+        "List of devices attached\nR9TEST\tdevice\n10.0.0.2:5555\tdevice\nOTHER\tunauthorized\n\n";
+    assert!(check_ready(list, "R9TEST").is_ok());
+    let why = |serial| check_ready(list, serial).unwrap_err().to_string();
+    assert!(why("OTHER").contains("trust this computer"));
+    assert!(why("R9").contains("can't see the device"));
+    assert!(why("ABSENT").contains("USB debugging"));
 }

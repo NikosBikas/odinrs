@@ -2,8 +2,9 @@
 //! Images are streamed straight out of the archive; nothing is unpacked to disk.
 
 use std::fs::File;
-use std::io::{BufReader, Read, Seek, SeekFrom};
+use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{Context, Result, bail, ensure};
 use lz4_flex::frame::FrameDecoder;
@@ -12,14 +13,102 @@ use md5::{Digest, Md5};
 const LZ4_MAGIC: [u8; 4] = [0x04, 0x22, 0x4d, 0x18];
 const SPARSE_MAGIC: [u8; 4] = [0x3a, 0xff, 0x26, 0xed];
 
+/// Part of an open file. Keeps working after the file itself is unlinked, which
+/// is how packages unpacked from a zip clean up after themselves.
+#[derive(Debug, Clone)]
+pub struct Blob {
+    file: Arc<File>,
+    offset: u64,
+    len: u64,
+}
+
+struct BlobReader(Blob);
+
+impl Read for BlobReader {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let b = &mut self.0;
+        let want = b.len.min(buf.len() as u64) as usize;
+        if want == 0 {
+            return Ok(0);
+        }
+        // Reads at a position, so several readers can share one file.
+        #[cfg(unix)]
+        let n = std::os::unix::fs::FileExt::read_at(&*b.file, &mut buf[..want], b.offset)?;
+        #[cfg(windows)]
+        let n = std::os::windows::fs::FileExt::seek_read(&*b.file, &mut buf[..want], b.offset)?;
+        b.offset += n as u64;
+        b.len -= n as u64;
+        Ok(n)
+    }
+}
+
+impl Blob {
+    pub fn new(file: File) -> std::io::Result<Self> {
+        let len = file.metadata()?.len();
+        Ok(Self {
+            file: Arc::new(file),
+            offset: 0,
+            len,
+        })
+    }
+
+    pub fn part(&self, offset: u64, len: u64) -> Self {
+        let offset = offset.min(self.len);
+        Self {
+            file: self.file.clone(),
+            offset: self.offset + offset,
+            len: len.min(self.len - offset),
+        }
+    }
+
+    pub fn reader(&self) -> impl Read + Send + use<> {
+        BufReader::with_capacity(1 << 20, BlobReader(self.clone()))
+    }
+}
+
+/// A firmware file: on disk, or taken out of a zip.
+#[derive(Debug, Clone)]
+pub struct Input {
+    /// For a file from a zip, the zip's path followed by the file's name.
+    pub path: PathBuf,
+    pub unpacked: Option<Blob>,
+}
+
+impl From<PathBuf> for Input {
+    fn from(path: PathBuf) -> Self {
+        Self {
+            path,
+            unpacked: None,
+        }
+    }
+}
+
+impl Input {
+    pub fn name(&self) -> String {
+        self.path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    fn open(&self) -> Result<Blob> {
+        if let Some(b) = &self.unpacked {
+            return Ok(b.clone());
+        }
+        File::open(&self.path)
+            .and_then(Blob::new)
+            .with_context(|| format!("can't open {}", self.path.display()))
+    }
+}
+
 /// One image, ready to be streamed.
 #[derive(Debug, Clone)]
 pub struct Image {
     /// File name with any `.lz4` suffix removed.
     pub name: String,
     pub source: PathBuf,
-    offset: u64,
-    stored: u64,
+    data: Blob,
     lz4: bool,
     /// Bytes that will be sent to the device.
     pub size: u64,
@@ -42,12 +131,6 @@ pub struct Package {
     pub skipped: Vec<(String, &'static str)>,
 }
 
-fn open_range(path: &Path, offset: u64, len: u64) -> Result<impl Read + Send + use<>> {
-    let mut f = File::open(path).with_context(|| format!("can't open {}", path.display()))?;
-    f.seek(SeekFrom::Start(offset))?;
-    Ok(BufReader::with_capacity(1 << 20, f.take(len)))
-}
-
 fn read_up_to(r: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
     let mut n = 0;
     while n < buf.len() {
@@ -62,9 +145,9 @@ fn read_up_to(r: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
 }
 
 impl Image {
-    fn probe(name: &str, source: &Path, offset: u64, stored: u64) -> Result<Self> {
+    fn probe(name: &str, source: &Path, data: Blob) -> Result<Self> {
         let mut head = [0u8; 15];
-        let n = read_up_to(&mut open_range(source, offset, stored)?, &mut head)?;
+        let n = read_up_to(&mut data.reader(), &mut head)?;
         let lz4 = n >= 4 && head[..4] == LZ4_MAGIC;
         let named_lz4 = name.to_ascii_lowercase().ends_with(".lz4");
         ensure!(lz4 || !named_lz4, "{name} is named .lz4 but isn't LZ4 data");
@@ -75,11 +158,10 @@ impl Image {
                 name.to_string()
             },
             source: source.to_path_buf(),
-            offset,
-            stored,
+            size: data.len,
+            written: data.len,
+            data,
             lz4,
-            size: stored,
-            written: stored,
         };
         if lz4 {
             // Decode once up front: gives the exact size and proves the data is
@@ -113,12 +195,13 @@ impl Image {
             bail!("{}: {why}", path.display());
         }
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        Self::probe(&name, path, 0, meta.len())
+        let data = Input::from(path.to_path_buf()).open()?;
+        Self::probe(&name, path, data)
     }
 
     /// The image content, decompressed.
     pub fn reader(&self) -> Result<Box<dyn Read + Send>> {
-        let raw = open_range(&self.source, self.offset, self.stored)?;
+        let raw = self.data.reader();
         Ok(if self.lz4 {
             Box::new(FrameDecoder::new(raw))
         } else {
@@ -128,12 +211,13 @@ impl Image {
 }
 
 /// `.tar.md5` files end with the output of `md5sum`: "<32 hex>  <name>\n".
-fn split_md5(f: &mut File) -> Result<(u64, Option<String>)> {
-    let len = f.seek(SeekFrom::End(0))?;
+fn split_md5(data: &Blob) -> Result<(u64, Option<String>)> {
+    let len = data.len;
     let tail_len = len.min(1024);
-    f.seek(SeekFrom::Start(len - tail_len))?;
     let mut tail = vec![0u8; tail_len as usize];
-    f.read_exact(&mut tail)?;
+    data.part(len - tail_len, tail_len)
+        .reader()
+        .read_exact(&mut tail)?;
     // The archive before it is padded with zero bytes.
     let start = tail.iter().rposition(|&b| b == 0).map_or(0, |i| i + 1);
     let line = &tail[start..];
@@ -144,8 +228,8 @@ fn split_md5(f: &mut File) -> Result<(u64, Option<String>)> {
     Ok((len, None))
 }
 
-fn md5_of(path: &Path, len: u64) -> Result<String> {
-    let mut r = open_range(path, 0, len)?;
+fn md5_of(data: &Blob) -> Result<String> {
+    let mut r = data.reader();
     let mut hash = Md5::new();
     let mut buf = vec![0u8; 1 << 20];
     loop {
@@ -158,14 +242,49 @@ fn md5_of(path: &Path, len: u64) -> Result<String> {
     Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// Lets the archive reader jump over images instead of reading them.
+struct TarSource {
+    data: BlobReader,
+    /// Where the archive starts in its file. Positions are counted from there.
+    start: u64,
+}
+
+impl Read for TarSource {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.data.read(buf)
+    }
+}
+
+impl std::io::Seek for TarSource {
+    fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
+        let std::io::SeekFrom::Current(n) = to else {
+            return Err(std::io::ErrorKind::Unsupported.into());
+        };
+        let b = &mut self.data.0;
+        let n = u64::try_from(n)
+            .ok()
+            .filter(|n| *n <= b.len)
+            .ok_or(std::io::ErrorKind::UnexpectedEof)?;
+        b.offset += n;
+        b.len -= n;
+        Ok(b.offset - self.start)
+    }
+}
+
 impl Package {
     pub fn open(path: &Path) -> Result<Self> {
+        Self::read(&path.to_path_buf().into())
+    }
+
+    pub fn read(input: &Input) -> Result<Self> {
+        let path = input.path.as_path();
         let shown = path.display();
-        let mut f = File::open(path).with_context(|| format!("can't open {shown}"))?;
-        let (len, sum) = split_md5(&mut f)?;
+        let data = input.open()?;
+        let (len, sum) = split_md5(&data)?;
+        let data = data.part(0, len);
         let checksum = match sum {
             Some(want) => {
-                let got = md5_of(path, len)?;
+                let got = md5_of(&data)?;
                 ensure!(
                     got == want,
                     "{shown} is damaged: its checksum doesn't match. Download it again."
@@ -183,10 +302,12 @@ impl Package {
             None => Checksum::Missing,
         };
 
-        f.seek(SeekFrom::Start(0))?;
-        let mut archive = tar::Archive::new(f.take(len));
+        let mut archive = tar::Archive::new(TarSource {
+            data: BlobReader(data.clone()),
+            start: data.offset,
+        });
         let (mut images, mut skipped) = (Vec::new(), Vec::new());
-        for entry in archive.entries()? {
+        for entry in archive.entries_with_seek()? {
             let entry = entry.with_context(|| format!("{shown} is not a valid tar archive"))?;
             let name = String::from_utf8_lossy(&entry.path_bytes()).into_owned();
             let kind = entry.header().entry_type();
@@ -205,8 +326,7 @@ impl Package {
                 images.push(Image::probe(
                     &name,
                     path,
-                    entry.raw_file_position(),
-                    entry.size(),
+                    data.part(entry.raw_file_position(), entry.size()),
                 )?);
             }
         }
@@ -245,7 +365,9 @@ pub fn not_firmware(path: &Path) -> Option<String> {
     let mut head = [0; 6];
     File::open(path).ok()?.read_exact(&mut head).ok()?;
     let kind = match head {
-        [b'P', b'K', 3, 4, ..] => "zip",
+        [b'P', b'K', 3, 4, ..] => {
+            return Some("this is a zip file. Open it with --zip instead".into());
+        }
         [b'7', b'z', 0xbc, 0xaf, ..] => "7z",
         [b'R', b'a', b'r', b'!', ..] => "rar",
         _ => return None,

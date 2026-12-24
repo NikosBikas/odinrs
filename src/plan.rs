@@ -2,12 +2,14 @@
 
 use std::collections::BTreeSet;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use anyhow::{Result, bail, ensure};
+use anyhow::{Result, anyhow, bail, ensure};
 use md5::{Digest, Md5};
 
-use crate::firmware::{Checksum, Image, Package, model_in_name};
+use crate::backup::{self, Saved};
+use crate::device::{Build, DeviceInfo, same_model};
+use crate::firmware::{Checksum, Image, Input, Package, model_in_name};
 use crate::pit::{Entry, Pit};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -21,6 +23,21 @@ pub enum Slot {
     Direct,
 }
 
+/// "HOME_CSC_..." belongs in the CSC slot, and so on.
+pub fn slot_for(name: &str) -> Option<Slot> {
+    let name = name.to_ascii_uppercase();
+    [
+        ("BL_", Slot::Bl),
+        ("AP_", Slot::Ap),
+        ("CP_", Slot::Cp),
+        ("CSC_", Slot::Csc),
+        ("HOME_CSC_", Slot::Csc),
+        ("USERDATA_", Slot::UserData),
+    ]
+    .into_iter()
+    .find_map(|(p, s)| name.starts_with(p).then_some(s))
+}
+
 #[derive(Debug)]
 pub struct Item {
     pub slot: Slot,
@@ -30,8 +47,10 @@ pub struct Item {
 
 #[derive(Debug, Default)]
 pub struct Request {
-    pub packages: Vec<(Slot, PathBuf)>,
+    pub packages: Vec<(Slot, Input)>,
     pub direct: Vec<(String, PathBuf)>,
+    /// Checksums that files in `direct` must have, by partition.
+    pub checksums: Vec<(String, String)>,
     /// Flash only these partitions out of the packages.
     pub only: Vec<String>,
     /// Take exactly this one image, by file name.
@@ -39,6 +58,10 @@ pub struct Request {
     /// Leave these images out.
     pub skip: Vec<(Slot, String)>,
     pub model: Option<String>,
+    /// The build installed now, to warn about going back to an older one.
+    pub current_build: Option<String>,
+    /// Ask the device for its model and build before connecting.
+    pub ask_device: bool,
     pub allow_bootloader: bool,
     pub allow_wipe: bool,
     /// Partitions such as efs, which no firmware package can restore.
@@ -52,14 +75,18 @@ pub struct Loaded {
     pub notes: Vec<String>,
 }
 
-fn file_name(p: &Path) -> String {
-    p.file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned()
-}
+/// How a downgrade note begins, so it can be shown as a warning.
+pub const DOWNGRADE: &str = "this is a downgrade";
 
 impl Request {
+    /// Write these copies from a backup, once their checksums are confirmed.
+    pub fn restore<'a>(&mut self, saved: impl IntoIterator<Item = &'a Saved>) {
+        for s in saved {
+            self.direct.push((s.partition.clone(), s.path.clone()));
+            self.checksums.push((s.partition.clone(), s.md5.clone()));
+        }
+    }
+
     pub fn load(&self) -> Result<Loaded> {
         ensure!(
             !self.packages.is_empty() || !self.direct.is_empty(),
@@ -74,7 +101,7 @@ impl Request {
         let models: BTreeSet<String> = self
             .packages
             .iter()
-            .filter_map(|(_, p)| model_in_name(p))
+            .filter_map(|(_, p)| model_in_name(&p.path))
             .collect();
         ensure!(
             models.len() <= 1,
@@ -95,22 +122,38 @@ impl Request {
             }
         }
 
+        if let Some(text) = &self.current_build {
+            let now = Build::parse(text).ok_or_else(|| {
+                anyhow!(
+                    "{text} isn't a build number. Copy it exactly as Android's settings show it"
+                )
+            })?;
+            ensure!(
+                models
+                    .first()
+                    .is_none_or(|m| now.model.starts_with(m.as_str())),
+                "the installed build {text} is for {}, but the firmware is for {}",
+                now.model,
+                models.first().map_or("", String::as_str)
+            );
+            notes.extend(self.downgrade(&now));
+        }
+
         let mut packages = self.packages.clone();
         packages.sort_by_key(|(slot, _)| *slot);
         let mut images = Vec::new();
-        for (slot, path) in &packages {
-            let wipes =
-                *slot == Slot::Csc && !file_name(path).to_ascii_uppercase().starts_with("HOME_CSC");
+        for (slot, input) in &packages {
+            let name = input.name();
+            let wipes = *slot == Slot::Csc && !name.to_ascii_uppercase().starts_with("HOME_CSC");
             ensure!(
                 !wipes || self.allow_wipe || !self.only.is_empty() || self.pick.is_some(),
                 "{} is a plain CSC package, which normally erases all data. Use HOME_CSC to keep it, or add --allow-wipe.",
-                file_name(path)
+                name
             );
-            let package = Package::open(path)?;
+            let package = Package::read(input)?;
             if package.checksum == Checksum::Missing {
                 notes.push(format!(
-                    "{} has no checksum, so damage can't be ruled out",
-                    file_name(path)
+                    "{name} has no checksum, so damage can't be ruled out"
                 ));
             }
             notes.extend(
@@ -129,6 +172,9 @@ impl Request {
             );
         }
         for (partition, path) in &self.direct {
+            if let Some((_, md5)) = self.checksums.iter().find(|(p, _)| p == partition) {
+                backup::check(path, md5)?;
+            }
             images.push((
                 Slot::Direct,
                 Some(partition.clone()),
@@ -136,6 +182,65 @@ impl Request {
             ));
         }
         Ok(Loaded { images, notes })
+    }
+
+    fn downgrade(&self, now: &Build) -> Option<String> {
+        self.packages
+            .iter()
+            .filter(|(slot, _)| matches!(slot, Slot::Bl | Slot::Ap | Slot::Cp))
+            .filter_map(|(_, p)| Some((p.name(), Build::in_name(&p.path)?)))
+            .find(|(_, b)| b.is_older_than(now))
+            .map(|(name, b)| {
+                format!(
+                    "{DOWNGRADE}: {name} is for bootloader version {}, but the device has version {}. Samsung devices normally refuse that",
+                    b.version, now.version
+                )
+            })
+    }
+
+    /// Compares the files with what the device says it is. Returns notes.
+    pub fn check_device(&self, info: &DeviceInfo) -> Result<Vec<String>> {
+        let mut notes = Vec::new();
+        let model = info.model.as_deref().ok_or_else(|| {
+            anyhow!("the device answered but didn't say which model it is. Try without asking it")
+        })?;
+        if let Some(want) = &self.model {
+            ensure!(
+                same_model(want, model),
+                "the device is a {model}, not a {want}"
+            );
+        }
+        let mut compared = false;
+        for (slot, p) in &self.packages {
+            // CSC names don't always carry the full model.
+            let full = Build::in_name(&p.path)
+                .filter(|_| matches!(slot, Slot::Bl | Slot::Ap))
+                .map(|b| b.model);
+            let Some(have) = full.clone().or_else(|| model_in_name(&p.path)) else {
+                continue;
+            };
+            let bare = model.to_ascii_uppercase();
+            let bare = bare.trim_start_matches("SM-");
+            let fits = match &full {
+                Some(m) => same_model(m, model),
+                None => bare.starts_with(have.as_str()),
+            };
+            ensure!(
+                fits,
+                "{} is for {have}, but the device is a {model}",
+                p.name()
+            );
+            compared = true;
+        }
+        if !compared {
+            notes.push(format!(
+                "the device is a {model}. The file names don't say which model they are for"
+            ));
+        }
+        if let Some(now) = info.build.as_deref().and_then(Build::parse) {
+            notes.extend(self.downgrade(&now));
+        }
+        Ok(notes)
     }
 
     pub fn plan(&self, loaded: Loaded, pit: &Pit) -> Result<Vec<Item>> {
@@ -283,6 +388,8 @@ pub fn is_device_data(partition: &str) -> bool {
         "persistent",
         "keydata",
         "keyrefuge",
+        // Holds the keys that Android's own encryption needs.
+        "metadata",
         "frp",
     ]
     .iter()

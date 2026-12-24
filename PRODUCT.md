@@ -1,6 +1,8 @@
 # OdinRS
 
 ## Platform
+web
+
 Desktop app (native Rust, egui) for macOS, Linux and Windows, plus a command line. One device at a time.
 
 ## Users

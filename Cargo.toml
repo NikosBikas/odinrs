@@ -5,6 +5,8 @@ edition = "2024"
 rust-version = "1.95"
 default-run = "odinrs"
 description = "Flash Samsung devices in Download Mode from macOS, Linux and Windows"
+license = "MIT"
+repository = "https://github.com/NikosBikas/odinrs"
 publish = false
 
 [dependencies]
@@ -20,11 +22,14 @@ eframe = { version = "0.38.1", optional = true }
 egui_kittest = { version = "0.38.1", features = ["eframe", "wgpu"], optional = true }
 rfd = { version = "0.18", optional = true }
 tar = { version = "0.4.47", default-features = false }
+tempfile = "3"
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [features]
 # The desktop app. Off by default so the command line stays small.
-gui = ["dep:eframe", "dep:rfd"]
+gui = ["dep:eframe", "dep:rfd", "dep:muda"]
 gui-test = ["gui", "dep:egui_kittest"]
+muda = ["dep:muda"]
 
 [[bin]]
 name = "odinrs"
@@ -38,9 +43,6 @@ required-features = ["gui"]
 [[test]]
 name = "gui"
 required-features = ["gui-test"]
-
-[dev-dependencies]
-tempfile = "3"
 
 [lints.rust]
 unsafe_code = "forbid"
@@ -62,3 +64,10 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.twox-hash]
 opt-level = 3
+[profile.dev.package.zlib-rs]
+opt-level = 3
+[profile.dev.package.crc32fast]
+opt-level = 3
+
+[target.'cfg(target_os = "macos")'.dependencies]
+muda = { version = "0.22.3", default-features = false, optional = true }

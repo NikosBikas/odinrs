@@ -18,6 +18,7 @@ fn table() -> Vec<u8> {
 fn odinrs(dir: &Path, args: &[&str]) -> (i32, Value, Output) {
     let out = Command::new(env!("CARGO_BIN_EXE_odinrs"))
         .current_dir(dir)
+        .env("ODINRS_HOME", dir.join("home"))
         .arg("--json")
         .args(args)
         .stdin(Stdio::null())
@@ -130,6 +131,7 @@ fn approved_plan_is_written_and_any_other_is_not() {
         let sim = std::thread::spawn(move || {
             let mut sim = Sim::new(table());
             sim.fail_writes = fail_writes;
+            sim.info = Some(common::T220);
             let mut opened = false;
             loop {
                 let mut m = vec![0; sim.next_len()];
@@ -157,6 +159,8 @@ fn approved_plan_is_written_and_any_other_is_not() {
                 &port,
                 "--confirm",
                 confirm,
+                "--check-device",
+                "--verbose",
             ],
         );
         assert_eq!(
@@ -170,7 +174,67 @@ fn approved_plan_is_written_and_any_other_is_not() {
             (exit == 0).then_some(3_000_000)
         );
         if exit == 0 {
-            assert!(String::from_utf8_lossy(&out.stderr).contains("\"percent\":100"));
+            let live = String::from_utf8_lossy(&out.stderr);
+            assert!(live.contains("\"percent\":100"));
+            assert!(live.contains("boot written in"), "{live}");
         }
     }
+    let mut results: Vec<String> = fs::read_dir(d.path().join("home/reports"))
+        .unwrap()
+        .map(|f| fs::read_to_string(f.unwrap().path()).unwrap())
+        .map(|t| {
+            assert!(t.contains("SM-T220") && !t.contains("SECRETSERIAL"), "{t}");
+            let line = t.lines().find(|l| l.starts_with("Result:")).unwrap();
+            line[9..13].to_string()
+        })
+        .collect();
+    results.sort();
+    assert_eq!(results, ["FAIL", "PASS", "stop"]);
+}
+
+#[test]
+fn zips_work_from_the_command_line() {
+    let d = setup();
+    let mut tar = tar::Builder::new(Vec::new());
+    let mut h = tar::Header::new_ustar();
+    h.set_size(4);
+    h.set_mode(0o644);
+    h.set_cksum();
+    tar.append_data(&mut h, "boot.img", &[1u8, 2, 3, 4][..])
+        .unwrap();
+    let tar = tar.into_inner().unwrap();
+    common::zip(
+        &d.path().join("fw.zip"),
+        &[("AP_T220XXU7DWH1.tar", tar, true)],
+    );
+    let (code, v, _) = odinrs(d.path(), &["inspect", "fw.zip"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["packages"][0]["images"][0]["name"], "boot.img");
+    let dry = |build: &str| {
+        let args = [
+            "flash",
+            "--zip",
+            "fw.zip",
+            "--current-build",
+            build,
+            "--dry-run",
+            "device.pit",
+        ];
+        odinrs(d.path(), &args)
+    };
+    let (code, v, _) = dry("T220XXU8EXH2");
+    assert_eq!(
+        (code, &v["plan"][0]["partition"]),
+        (0, &"boot".into()),
+        "{v}"
+    );
+    assert!(
+        v["notes"].to_string().contains("this is a downgrade"),
+        "{v}"
+    );
+    assert!(
+        !dry("T220XXU7DWH1").1["notes"]
+            .to_string()
+            .contains("downgrade")
+    );
 }

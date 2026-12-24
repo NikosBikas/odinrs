@@ -267,8 +267,87 @@ pub enum Kind {
     Usb,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Download,
+    /// Switched on normally.
+    Android,
+}
+
+/// Whether the device offers adb, which it does only with USB debugging on.
+pub fn has_adb(interfaces: &[(u8, u8, u8)]) -> bool {
+    interfaces.iter().any(|i| matches!(i, (0xff, 0x42, _)))
+}
+
+fn interfaces(device: &nusb::DeviceInfo) -> Vec<(u8, u8, u8)> {
+    device
+        .interfaces()
+        .map(|i| (i.class(), i.subclass(), i.protocol()))
+        .collect()
+}
+
+/// What a Samsung device is doing, from its product ID and the class, subclass
+/// and protocol of its interfaces. The ID alone isn't enough: an SM-T220 with a
+/// generic system image has the Download Mode ID while running Android.
+pub fn mode(product: u16, interfaces: &[(u8, u8, u8)]) -> Option<Mode> {
+    const CDC_DATA: u8 = 0x0a;
+    let file_transfer = interfaces.iter().any(|i| i.0 == 0x06);
+    if has_adb(interfaces) || file_transfer {
+        return Some(Mode::Android);
+    }
+    if !DOWNLOAD_MODE.contains(&product) {
+        return None;
+    }
+    // Windows lists only what its drivers claimed, so a gap there proves nothing.
+    let complete = !cfg!(windows) && !interfaces.is_empty();
+    if complete && !interfaces.iter().any(|i| i.0 == CDC_DATA) {
+        return Some(Mode::Android);
+    }
+    Some(Mode::Download)
+}
+
+fn samsung_devices() -> Result<Vec<(Mode, nusb::DeviceInfo)>> {
+    Ok(nusb::list_devices()
+        .wait()
+        .context("can't list USB devices")?
+        .filter(|d| d.vendor_id() == SAMSUNG)
+        .filter_map(|d| Some((mode(d.product_id(), &interfaces(&d))?, d)))
+        .collect())
+}
+
+/// Samsung devices that are switched on instead of in Download Mode.
+pub fn android_devices() -> Result<Vec<nusb::DeviceInfo>> {
+    in_mode(Mode::Android)
+}
+
+/// How many devices are switched on, and whether all have USB debugging on.
+pub fn android_state() -> (usize, bool) {
+    let devices = android_devices().unwrap_or_default();
+    let debugging = devices.iter().all(|d| has_adb(&interfaces(d)));
+    (devices.len(), debugging && !devices.is_empty())
+}
+
+pub fn running_android() -> usize {
+    android_devices().map_or(0, |d| d.len())
+}
+
+fn in_mode(wanted: Mode) -> Result<Vec<nusb::DeviceInfo>> {
+    Ok(samsung_devices()?
+        .into_iter()
+        .filter(|(mode, _)| *mode == wanted)
+        .map(|(_, d)| d)
+        .collect())
+}
+
+pub const NOT_IN_DOWNLOAD_MODE: &str =
+    "the device is on, but not in Download Mode. Turn it off, then enter Download Mode";
+
 /// Serial ports that belong to a device in Download Mode.
 pub fn serial_ports() -> Vec<String> {
+    // A port has the same ID in both modes, so ask USB which one this is.
+    if running_android() > 0 && usb_devices().is_ok_and(|d| d.is_empty()) {
+        return Vec::new();
+    }
     let mut ports: Vec<String> = serialport::available_ports()
         .unwrap_or_default()
         .into_iter()
@@ -285,12 +364,9 @@ pub fn serial_ports() -> Vec<String> {
     ports
 }
 
+/// Devices in Download Mode.
 pub fn usb_devices() -> Result<Vec<nusb::DeviceInfo>> {
-    Ok(nusb::list_devices()
-        .wait()
-        .context("can't list USB devices")?
-        .filter(|d| d.vendor_id() == SAMSUNG && DOWNLOAD_MODE.contains(&d.product_id()))
-        .collect())
+    in_mode(Mode::Download)
 }
 
 pub fn connect(kind: Kind, port: Option<&str>) -> Result<Box<dyn Transport>> {
@@ -299,6 +375,9 @@ pub fn connect(kind: Kind, port: Option<&str>) -> Result<Box<dyn Transport>> {
         return Ok(Box::new(Serial::open(port)?));
     }
     let (ports, devices) = (serial_ports(), usb_devices()?);
+    if ports.is_empty() && devices.is_empty() && running_android() > 0 {
+        bail!("{NOT_IN_DOWNLOAD_MODE}");
+    }
     ensure!(
         !ports.is_empty() || !devices.is_empty(),
         "no device in Download Mode found. Check the cable and the screen on the device."
